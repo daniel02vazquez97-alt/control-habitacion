@@ -10,6 +10,7 @@ import {
   Menu,
   X,
   Hotel,
+  CalendarDays,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { RolEmpleado } from '@control-habitacion/shared';
@@ -84,6 +85,11 @@ export const Navbar: React.FC = () => {
                 Gerencia
               </NavLink>
             )}
+
+            <NavLink to="/reservaciones" className={navItemClass}>
+              <CalendarDays className="w-4 h-4" />
+              Reservaciones
+            </NavLink>
 
             <NavLink to="/integraciones" className={navItemClass}>
               <Network className="w-4 h-4" />
@@ -173,6 +179,15 @@ export const Navbar: React.FC = () => {
               Reportes de Gerencia
             </NavLink>
           )}
+
+          <NavLink
+            to="/reservaciones"
+            onClick={() => setMobileMenuOpen(false)}
+            className={mobileNavItemClass}
+          >
+            <CalendarDays className="w-5 h-5" />
+            Reservaciones (simulación)
+          </NavLink>
 
           <NavLink
             to="/integraciones"

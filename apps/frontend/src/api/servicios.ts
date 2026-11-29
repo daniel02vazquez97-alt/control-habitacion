@@ -223,3 +223,63 @@ export async function apiReintentarMensajeIntegracion(id: string) {
     method: 'POST',
   });
 }
+
+// ---------------------------------------------
+// Simulación de sistemas externos (modo demo)
+// Gestión de Reservas (RES) y Servicio de Recepción (CIO) llaman nuestras APIs con su X-API-Key.
+// ---------------------------------------------
+const CLAVE_DEMO_EXTERNOS = 'demo-recepcion-key';
+const cabeceraExterno = { 'X-API-Key': CLAVE_DEMO_EXTERNOS };
+
+export interface NuevaReservacion {
+  folioReserva: string;
+  noHabitacion: string;
+  fechaEntrada: string;
+  fechaSalida: string;
+  huesped?: string;
+  numeroPersonas?: number;
+}
+
+/** Reservas → Hospedaje: registra una reservación. */
+export async function apiSimCrearReservacion(dto: NuevaReservacion) {
+  return apiRequest('/reservaciones', { method: 'POST', headers: cabeceraExterno, body: JSON.stringify(dto) });
+}
+
+/** Reservas → Hospedaje: cancela una reservación confirmada. */
+export async function apiSimCancelarReservacion(folio: string) {
+  return apiRequest(`/reservaciones/${encodeURIComponent(folio)}/cancelar`, { method: 'PATCH', headers: cabeceraExterno });
+}
+
+/** Consulta las reservaciones que se cruzan con un rango de fechas. */
+export async function apiSimListarReservaciones(desde?: string, hasta?: string) {
+  const p = new URLSearchParams();
+  if (desde) p.append('desde', desde);
+  if (hasta) p.append('hasta', hasta);
+  const q = p.toString() ? `?${p.toString()}` : '';
+  return apiRequest(`/reservaciones${q}`, { headers: cabeceraExterno });
+}
+
+/** API 15 DispHabitaciones tal como la consulta Reservas o Recepción. */
+export async function apiSimDisponibilidad(filtros: {
+  fechaEntrada?: string;
+  fechaSalida?: string;
+  estatus?: string;
+  tipo?: string;
+}) {
+  const p = new URLSearchParams();
+  Object.entries(filtros).forEach(([k, v]) => v && p.append(k, v));
+  const q = p.toString() ? `?${p.toString()}` : '';
+  return apiRequest(`/habitaciones/disponibles${q}`, { headers: cabeceraExterno });
+}
+
+/** API 14 EdoHabitacion tal como la llama Recepción en el check-in o check-out. */
+export async function apiSimEdoHabitacion(
+  noHabitacion: string,
+  dto: { tipoMovimiento: 'CHECKIN' | 'CHECKOUT'; folioReserva: string; fechaEntrada: string; fechaSalida: string },
+) {
+  return apiRequest(`/habitaciones/${encodeURIComponent(noHabitacion)}/estado`, {
+    method: 'PATCH',
+    headers: cabeceraExterno,
+    body: JSON.stringify(dto),
+  });
+}
