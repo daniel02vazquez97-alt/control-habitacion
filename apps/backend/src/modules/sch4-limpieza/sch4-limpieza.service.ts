@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   Logger,
 } from '@nestjs/common';
 import {
@@ -45,6 +46,18 @@ export class Sch4LimpiezaService {
       throw new BadRequestException({
         codigo: 'ESTADO_INVALIDO_PARA_ASIGNACION',
         mensaje: `Solo se puede asignar limpieza a habitaciones en estado 'VACANTE_SUCIA'. El estado actual es '${habitacion.estado}'.`,
+      });
+    }
+
+    // Una habitación no puede tener dos limpiezas en curso al mismo tiempo
+    const enCurso = await this.prisma.asignacionLimpieza.findFirst({
+      where: { habitacionId: dto.habitacionId, terminadaEn: null },
+      include: { camarista: { select: { nombre: true } } },
+    });
+    if (enCurso) {
+      throw new ConflictException({
+        codigo: 'LIMPIEZA_YA_ASIGNADA',
+        mensaje: `La habitación ${habitacion.noHabitacion} ya tiene una limpieza en curso asignada a ${enCurso.camarista.nombre}.`,
       });
     }
 

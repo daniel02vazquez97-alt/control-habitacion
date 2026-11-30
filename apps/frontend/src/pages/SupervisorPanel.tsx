@@ -15,6 +15,7 @@ import {
 import {
   apiObtenerHabitaciones,
   apiObtenerPersonalActivoEnTurno,
+  apiObtenerAsignacionesPendientes,
   apiCrearAsignacionLimpieza,
   apiObtenerHabitacionesPorInspeccionar,
   apiObtenerHabitacionesBloqueadas,
@@ -58,10 +59,19 @@ export const SupervisorPanel: React.FC = () => {
   const [descripcionDanio, setDescripcionDanio] = useState('');
 
   // 1. Consultas
-  const { data: habitacionesSucias = [] } = useQuery({
+  const { data: habitacionesSuciasTodas = [] } = useQuery({
     queryKey: ['habitacionesSucias'],
     queryFn: () => apiObtenerHabitaciones(undefined, EstadoHabitacionInterno.VACANTE_SUCIA),
   });
+
+  // Limpiezas ya asignadas y aún no terminadas: esas habitaciones no se vuelven a ofrecer
+  const { data: limpiezasEnCurso = [] } = useQuery({
+    queryKey: ['limpiezasEnCurso'],
+    queryFn: apiObtenerAsignacionesPendientes,
+    refetchInterval: 10000,
+  });
+  const idsEnLimpieza = new Set((limpiezasEnCurso as any[]).map((a) => a.habitacionId));
+  const habitacionesSucias = (habitacionesSuciasTodas as any[]).filter((h) => !idsEnLimpieza.has(h.id));
 
   const { data: personalActivo = [] } = useQuery({
     queryKey: ['personalActivo'],
@@ -88,6 +98,7 @@ export const SupervisorPanel: React.FC = () => {
       setCamaristaId('');
       setAuxiliarId('');
       queryClient.invalidateQueries({ queryKey: ['habitacionesSucias'] });
+      queryClient.invalidateQueries({ queryKey: ['limpiezasEnCurso'] });
       queryClient.invalidateQueries({ queryKey: ['habitaciones'] });
       queryClient.invalidateQueries({ queryKey: ['contadores'] });
       setTimeout(() => setMensajeExito(null), 4000);
@@ -294,7 +305,7 @@ export const SupervisorPanel: React.FC = () => {
                   ))}
                 </select>
                 {habitacionesSucias.length === 0 && (
-                  <p className="text-xs text-slate-400 mt-1">No hay habitaciones pendientes en VACANTE_SUCIA.</p>
+                  <p className="text-xs text-slate-400 mt-1">No hay habitaciones sucias sin asignar.</p>
                 )}
               </div>
 
@@ -348,6 +359,35 @@ export const SupervisorPanel: React.FC = () => {
                 </button>
               </div>
             </form>
+
+            {/* Limpiezas asignadas que siguen en curso */}
+            <div className="mt-6 border-t border-slate-100 pt-4">
+              <h4 className="text-sm font-bold text-slate-900 mb-2">
+                Limpiezas en curso ({(limpiezasEnCurso as any[]).length})
+              </h4>
+              {(limpiezasEnCurso as any[]).length === 0 ? (
+                <p className="text-xs text-slate-400">No hay limpiezas en curso.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100 text-xs">
+                  {(limpiezasEnCurso as any[]).map((a) => (
+                    <li key={a.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong className="text-slate-900">Habitación {a.habitacion?.noHabitacion}</strong>
+                        <span className="text-slate-500"> · {a.camarista?.nombre} y {a.auxiliar?.nombre}</span>
+                      </span>
+                      <span className="flex gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-full border font-semibold ${a.limpiezaTerminada ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-700'}`}>
+                          Limpieza {a.limpiezaTerminada ? 'lista' : 'pendiente'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full border font-semibold ${a.reposicionTerminada ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-700'}`}>
+                          Blancos {a.reposicionTerminada ? 'listos' : 'pendientes'}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
 
           {/* Panel Lateral FR08-01 */}
