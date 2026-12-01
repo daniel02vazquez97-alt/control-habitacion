@@ -10,6 +10,7 @@ import { MisTareas } from './pages/MisTareas';
 import { GerentePanel } from './pages/GerentePanel';
 import { IntegracionesPanel } from './pages/IntegracionesPanel';
 import { ReservacionesPanel } from './pages/ReservacionesPanel';
+import { GuiaApis } from './pages/GuiaApis';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,6 +28,7 @@ export const App: React.FC = () => {
         <HashRouter>
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/apis" element={<GuiaApis />} />
 
             <Route element={<AppLayout />}>
               <Route path="/" element={<Navigate to="/tablero" replace />} />

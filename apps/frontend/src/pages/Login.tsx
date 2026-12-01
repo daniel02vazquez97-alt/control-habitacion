@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Hotel, KeyRound, Mail, AlertCircle, ArrowRight, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -35,14 +35,14 @@ export const Login: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex items-center justify-center p-3 bg-blue-600 rounded-2xl text-white shadow-xl shadow-blue-500/20 mb-4">
+        <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-white/5 ring-1 ring-blue-400/40 text-blue-400 shadow-xl mb-4">
           <Hotel className="w-10 h-10" />
         </div>
-        <h2 className="text-2xl font-extrabold text-white tracking-tight sm:text-3xl">
-          FR08 Control de Habitaciones
+        <h2 className="text-2xl font-semibold text-white tracking-tight sm:text-3xl">
+          Control de Habitaciones
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Área de Control de Habitación — Sistema de Control Operativo
+          Hotel Resort Sierra Madre · Hospedaje
         </p>
       </div>
 
@@ -150,6 +150,12 @@ export const Login: React.FC = () => {
           </div>
         </div>
       </div>
+      <p className="mt-6 text-center text-xs text-slate-400">
+        ¿Eres de otro equipo?{' '}
+        <Link to="/apis" className="text-blue-300 hover:text-blue-200 underline">
+          Consulta la guía de APIs
+        </Link>
+      </p>
     </div>
   );
 };

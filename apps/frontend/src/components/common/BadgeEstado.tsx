@@ -10,16 +10,16 @@ export const BadgeEstado: React.FC<Props> = ({ estado, size = 'md' }) => {
   const getEstilos = () => {
     switch (estado) {
       case EstadoHabitacionInterno.VACANTE_SUCIA:
-        return 'bg-amber-100 text-amber-800 border-amber-300';
+        return 'bg-amber-50 text-amber-800 border-amber-200';
       case EstadoHabitacionInterno.VACANTE_LIMPIA:
-        return 'bg-sky-100 text-sky-800 border-sky-300';
+        return 'bg-sky-50 text-sky-800 border-sky-200';
       case EstadoHabitacionInterno.VACANTE_INSPECCIONADA:
       case 'DISPONIBLE':
-        return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
       case EstadoHabitacionInterno.BLOQUEADA:
-        return 'bg-red-100 text-red-800 border-red-300';
+        return 'bg-red-50 text-red-800 border-red-200';
       case EstadoHabitacionInterno.OCUPADA:
-        return 'bg-purple-100 text-purple-800 border-purple-300';
+        return 'bg-slate-100 text-slate-700 border-slate-300';
       default:
         return 'bg-slate-100 text-slate-800 border-slate-300';
     }
