@@ -112,7 +112,12 @@ export const ReservacionesPanel: React.FC = () => {
         fechaSalida: r.fechaSalida,
       }),
     onSuccess: (x: any) => {
-      avisar(true, `Recepción envió ${x.tipoMovimiento} de la habitación ${x.noHabitacion}: ${x.estadoAnterior} → ${x.estadoNuevo}.`);
+      avisar(
+        true,
+        x.aviso
+          ? `Recepción envió ${x.tipoMovimiento} de la habitación ${x.noHabitacion}. ${x.aviso}`
+          : `Recepción envió ${x.tipoMovimiento} de la habitación ${x.noHabitacion}: ${x.estadoAnterior} → ${x.estadoNuevo}.`,
+      );
       refrescar();
     },
     onError: (e: any, v) =>

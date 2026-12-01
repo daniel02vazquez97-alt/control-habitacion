@@ -72,6 +72,8 @@ export class Sch3NotificacionesService {
       null,
       `Aviso de check-out recibido de Recepción. Salida: ${dto.fechaHoraSalida}. ${dto.observaciones || ''}`.trim(),
     );
+    // Este aviso no trae folio: se cierra la estancia en curso de la habitación, si la hay.
+    await this.inventarioService.finalizarEstanciasEnCurso(habitacion.id);
 
     return {
       acuse: {

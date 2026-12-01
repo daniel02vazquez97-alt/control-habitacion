@@ -56,6 +56,8 @@ export class Sch2InventarioController {
   @ApiQuery({ name: 'tipo', required: false, enum: ['SENCILLA', 'DOBLE', 'SUITE'] })
   @ApiQuery({ name: 'fechaEntrada', required: false, description: 'AAAA-MM-DD; junto con fechaSalida calcula el estatus para esa estancia' })
   @ApiQuery({ name: 'fechaSalida', required: false, description: 'AAAA-MM-DD' })
+  @ApiQuery({ name: 'fecha', required: false, description: 'AAAA-MM-DD; estatus para la noche de esa fecha (atajo de fechaEntrada=fecha y fechaSalida=fecha+1)' })
+  @ApiQuery({ name: 'noHabitacion', required: false, description: 'Consultar solo una habitación' })
   @ApiResponse({ status: 200, description: 'Lista de habitaciones con número, tipo, capacidad y estatus' })
   @ApiResponse({ status: 400, description: 'Fechas inválidas' })
   @ApiResponse({ status: 401, description: 'API Key inválida' })
@@ -64,8 +66,10 @@ export class Sch2InventarioController {
     @Query('tipo') tipo?: string,
     @Query('fechaEntrada') fechaEntrada?: string,
     @Query('fechaSalida') fechaSalida?: string,
+    @Query('fecha') fecha?: string,
+    @Query('noHabitacion') noHabitacion?: string,
   ) {
-    return this.inventarioService.consultarDisponibilidad(estatus, tipo, fechaEntrada, fechaSalida);
+    return this.inventarioService.consultarDisponibilidad(estatus, tipo, fechaEntrada, fechaSalida, fecha, noHabitacion);
   }
 
   @Get(':id')

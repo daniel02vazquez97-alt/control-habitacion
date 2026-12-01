@@ -120,9 +120,26 @@ export class Sch2InventarioService {
    * (BLOQUEADA si está bloqueada; OCUPADA si ya tiene una reservación que se traslapa o si la estancia
    * empieza hoy y la habitación está ocupada; DISPONIBLE en otro caso).
    */
-  async consultarDisponibilidad(estatus?: string, tipo?: string, fechaEntrada?: string, fechaSalida?: string) {
+  async consultarDisponibilidad(
+    estatus?: string,
+    tipo?: string,
+    fechaEntrada?: string,
+    fechaSalida?: string,
+    fecha?: string,
+    noHabitacion?: string,
+  ) {
+    // ?fecha=AAAA-MM-DD equivale a la noche de ese día: entrada = fecha, salida = fecha + 1
+    if (fecha && !(fechaEntrada && fechaSalida)) {
+      const f = aFechaUTC(fecha);
+      if (isNaN(+f)) {
+        throw new BadRequestException({ codigo: 'FECHAS_INVALIDAS', mensaje: 'Envía fecha como AAAA-MM-DD.' });
+      }
+      fechaEntrada = f.toISOString().slice(0, 10);
+      fechaSalida = new Date(+f + 86400000).toISOString().slice(0, 10);
+    }
     const where: any = {};
     if (tipo) where.tipo = tipo.toUpperCase();
+    if (noHabitacion) where.noHabitacion = noHabitacion;
     const porFechas = !!(fechaEntrada && fechaSalida);
     let entrada: Date | undefined;
     let salida: Date | undefined;
@@ -191,20 +208,38 @@ export class Sch2InventarioService {
     }
     const habitacion = await this.consultarPorNumero(noHabitacion);
     const checkIn = dto.tipoMovimiento === TipoMovimiento.CHECKIN;
+
+    // Check-out de una habitación que ya no está ocupada (por ejemplo, la salida se registró por otra vía):
+    // si la estancia sigue abierta en reservaciones solo se cierra, sin volver a ensuciar la habitación.
+    if (!checkIn && habitacion.estado !== EstadoHabitacion.OCUPADA) {
+      const cerradas = await this.finalizarEstanciasEnCurso(habitacion.id, dto.folioReserva);
+      if (cerradas > 0) {
+        return {
+          noHabitacion,
+          tipoMovimiento: dto.tipoMovimiento,
+          estadoAnterior: habitacion.estado,
+          estadoNuevo: habitacion.estado,
+          estatus: obtenerEstadoExterno(habitacion.estado as unknown as EstadoHabitacionInterno),
+          aviso: 'La habitación ya estaba desocupada; solo se cerró la reservación en curso.',
+          acuse: { idMensaje, recibido: new Date().toISOString() },
+        };
+      }
+    }
+
     const nuevo = checkIn ? EstadoHabitacion.OCUPADA : EstadoHabitacion.VACANTE_SUCIA;
     const { habitacion: h } = await this.cambiarEstado(
       habitacion.id, nuevo, OrigenBitacora.RECEPCION, null,
       `EdoHabitacion ${dto.tipoMovimiento} recibido de Recepción. Folio ${dto.folioReserva} (${dto.fechaEntrada} a ${dto.fechaSalida}).`,
     );
-    // Si el folio corresponde a una reservación de esta habitación, se actualiza su estado.
-    await this.prisma.reservacion.updateMany({
-      where: {
-        folioReserva: dto.folioReserva,
-        habitacionId: habitacion.id,
-        estado: checkIn ? EstadoReservacion.CONFIRMADA : { in: [EstadoReservacion.CONFIRMADA, EstadoReservacion.EN_CURSO] },
-      },
-      data: { estado: checkIn ? EstadoReservacion.EN_CURSO : EstadoReservacion.FINALIZADA },
-    });
+    // Reservaciones: el check-in con su folio la pone EN_CURSO; el check-out cierra la estancia de la habitación.
+    if (checkIn) {
+      await this.prisma.reservacion.updateMany({
+        where: { folioReserva: dto.folioReserva, habitacionId: habitacion.id, estado: EstadoReservacion.CONFIRMADA },
+        data: { estado: EstadoReservacion.EN_CURSO },
+      });
+    } else {
+      await this.finalizarEstanciasEnCurso(habitacion.id, dto.folioReserva);
+    }
     const msg = await this.prisma.mensajeIntegracion.create({
       data: {
         idMensaje,
@@ -223,6 +258,25 @@ export class Sch2InventarioService {
       estatus: obtenerEstadoExterno(h.estado as unknown as EstadoHabitacionInterno),
       acuse: { idMensaje, recibido: msg.fechaHora.toISOString() },
     };
+  }
+
+  /**
+   * Cierra (FINALIZADA) las estancias abiertas de una habitación: cualquier reservación EN_CURSO
+   * (una habitación solo aloja una estancia a la vez) y la del folio indicado si seguía CONFIRMADA.
+   * Devuelve cuántas reservaciones se cerraron.
+   */
+  async finalizarEstanciasEnCurso(habitacionId: string, folioReserva?: string): Promise<number> {
+    const r = await this.prisma.reservacion.updateMany({
+      where: {
+        habitacionId,
+        OR: [
+          { estado: EstadoReservacion.EN_CURSO },
+          ...(folioReserva ? [{ folioReserva, estado: EstadoReservacion.CONFIRMADA }] : []),
+        ],
+      },
+      data: { estado: EstadoReservacion.FINALIZADA },
+    });
+    return r.count;
   }
 
   async consultarPorNumero(noHabitacion: string): Promise<Habitacion> {
