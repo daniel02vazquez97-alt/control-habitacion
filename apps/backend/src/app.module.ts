@@ -4,6 +4,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 
 import { PrismaModule } from './common/prisma/prisma.module';
+import { ReservasExternasModule } from './common/reservas-externas/reservas-externas.module';
 import { HealthController } from './common/health/health.controller';
 import { AuthModule } from './modules/auth/auth.module';
 import { Sch1TurnoModule } from './modules/sch1-turno/sch1-turno.module';
@@ -22,6 +23,7 @@ import { Sch9ReservacionesModule } from './modules/sch9-reservaciones/sch9-reser
     ScheduleModule.forRoot(),
     EventEmitterModule.forRoot(),
     PrismaModule,
+    ReservasExternasModule,
     AuthModule,
     Sch1TurnoModule,
     Sch2InventarioModule,

@@ -19,6 +19,7 @@ import {
   apiSimDisponibilidad,
   apiSimEdoHabitacion,
   apiSimListarReservaciones,
+  apiReservasExternas,
 } from '../api/servicios';
 import { BadgeEstado } from '../components/common/BadgeEstado';
 
@@ -99,6 +100,21 @@ export const ReservacionesPanel: React.FC = () => {
     refetchInterval: 10000,
   });
   const vigentes = (reservaciones as any[]).filter((r) => r.estado === 'CONFIRMADA' || r.estado === 'EN_CURSO');
+
+  // Reservaciones reales de Gestión de Reservas (por tipo de habitación)
+  const { data: externas, isLoading: cargandoExt } = useQuery({
+    queryKey: ['reservasExternas'],
+    queryFn: apiReservasExternas,
+    refetchInterval: 60000,
+  });
+  const externasLista: any[] = (externas as any)?.reservaciones ?? [];
+  const externasVigentes = externasLista.filter((r) => r.vigente);
+  const TIPOS = ['SENCILLA', 'DOBLE', 'SUITE'];
+  const totalPorTipo = (t: string) => (habitaciones as any[]).filter((h) => h.tipo === t && h.estado !== 'BLOQUEADA').length;
+  const apartadasExt = (t: string, d: string) =>
+    externasVigentes.filter((r) => r.tipoHabitacion === t && r.fechaEntrada <= d && d < r.fechaSalida).length;
+  const reservadasInt = (t: string, d: string) =>
+    vigentes.filter((r) => (habitaciones as any[]).find((h) => h.noHabitacion === r.noHabitacion)?.tipo === t && r.fechaEntrada <= d && d < r.fechaSalida).length;
   const reservaDelDia = (no: string, d: string) =>
     vigentes.find((r) => r.noHabitacion === no && r.fechaEntrada <= d && d < r.fechaSalida);
 
@@ -361,6 +377,63 @@ export const ReservacionesPanel: React.FC = () => {
         )}
       </div>
 
+      {/* Reservaciones reales de Gestión de Reservas */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900">Reservaciones de Gestión de Reservas (API del Equipo 3)</h3>
+            <p className="text-xs text-slate-500">
+              Leídas de la API de Reservas cada minuto. Reservan por tipo de habitación: por cada noche se apartan tantas
+              habitaciones libres del tipo como reservaciones garantizadas haya, y la API 15 las informa como OCUPADA.
+            </p>
+          </div>
+          {externas && (
+            <span className={`text-[11px] px-2.5 py-1 rounded-full border font-semibold ${(externas as any).disponible ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
+              {(externas as any).disponible ? 'API de Reservas conectada' : `Sin conexión: ${(externas as any).error || 'no responde'}`}
+            </span>
+          )}
+        </div>
+        {cargandoExt ? (
+          <p className="text-sm text-slate-500">Consultando la API de Reservas…</p>
+        ) : externasLista.length === 0 ? (
+          <p className="text-sm text-slate-500">La API de Reservas no tiene reservaciones.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-slate-500 border-b border-slate-200">
+                  <th className="py-2 pr-3">Folio</th>
+                  <th className="py-2 pr-3">Tipo</th>
+                  <th className="py-2 pr-3">Entrada → Salida</th>
+                  <th className="py-2 pr-3">Huésped</th>
+                  <th className="py-2 pr-3">Personas</th>
+                  <th className="py-2">Estatus</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {externasLista
+                  .slice()
+                  .sort((a, b) => (a.fechaEntrada < b.fechaEntrada ? -1 : 1))
+                  .map((r) => (
+                    <tr key={r.folioReserva} className={r.vigente ? '' : 'opacity-50'}>
+                      <td className="py-2 pr-3 font-mono font-semibold">{r.folioReserva}</td>
+                      <td className="py-2 pr-3">{r.tipoHabitacion}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap">{r.fechaEntrada} → {r.fechaSalida}</td>
+                      <td className="py-2 pr-3">{r.huesped || '—'}</td>
+                      <td className="py-2 pr-3">{r.numeroPersonas ?? '—'}</td>
+                      <td className="py-2">
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${r.vigente ? 'bg-violet-100 text-violet-800 border-violet-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
+                          {r.estatus}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* Calendario de ocupación */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -401,6 +474,24 @@ export const ReservacionesPanel: React.FC = () => {
               </tr>
             </thead>
             <tbody>
+              {TIPOS.map((t) => (
+                <tr key={t}>
+                  <td className="pr-2 font-semibold text-slate-500 whitespace-nowrap text-[10px] uppercase">{t}</td>
+                  {dias.map((d) => {
+                    const total = totalPorTipo(t);
+                    const usadas = apartadasExt(t, d) + reservadasInt(t, d);
+                    const libres = Math.max(total - usadas, 0);
+                    const clase = libres === 0 ? 'bg-red-100 text-red-800' : usadas > 0 ? 'bg-violet-100 text-violet-800' : 'bg-slate-50 text-slate-400';
+                    return (
+                      <td key={d} title={`${t} · ${d}: ${apartadasExt(t, d)} de Reservas (API), ${reservadasInt(t, d)} con habitación asignada, ${libres} libres de ${total}`}
+                        className={`w-9 h-6 rounded text-center font-semibold ${clase}`}>
+                        {libres}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+              <tr><td colSpan={dias.length + 1} className="h-2" /></tr>
               {(habitaciones as any[]).map((h) => (
                 <tr key={h.id}>
                   <td className="pr-2 font-bold text-slate-700 whitespace-nowrap">{h.noHabitacion}</td>
@@ -421,8 +512,9 @@ export const ReservacionesPanel: React.FC = () => {
           </table>
         </div>
         <p className="text-[11px] text-slate-500">
-          Cada columna es una noche. El día de salida no se pinta porque ese día la habitación puede recibir a otro huésped.
-          Pasa el cursor sobre una celda para ver el folio.
+          Cada columna es una noche. Las filas SENCILLA, DOBLE y SUITE muestran cuántas habitaciones de ese tipo quedan libres
+          para vender, ya descontadas las reservaciones de la API de Reservas (rojo: tipo agotado). Las filas por habitación
+          muestran las reservaciones con habitación asignada. El día de salida no se pinta porque ese día puede llegar otro huésped.
         </p>
       </div>
     </div>

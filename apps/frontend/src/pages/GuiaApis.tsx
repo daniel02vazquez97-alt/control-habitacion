@@ -73,7 +73,7 @@ const ENDPOINTS: Endpoint[] = [
     titulo: 'Interfaz 15 · DispHabitaciones',
     quien: 'Gestión de Reservas y Servicio de Recepción',
     descripcion:
-      'Devuelve cada habitación con su tipo, capacidad y estatus. Sin fechas responde el estatus de este momento (¿la puedo entregar ya?). Con fecha o rango de fechas responde si se puede vender esa estancia: OCUPADA si ya tiene una reservación que se cruza, BLOQUEADA si está dañada y DISPONIBLE en otro caso.',
+      'Devuelve cada habitación con su tipo, capacidad y estatus. Sin fechas responde el estatus de este momento (¿la puedo entregar ya?). Con fecha o rango de fechas responde si se puede vender esa estancia: OCUPADA si ya tiene una reservación que se cruza, BLOQUEADA si está dañada y DISPONIBLE en otro caso. Hospedaje toma en cuenta las reservaciones publicadas por la API de Gestión de Reservas: como se reservan por tipo, por cada noche aparta tantas habitaciones libres del tipo como reservaciones garantizadas haya (las canceladas no cuentan).',
     parametros: [
       ['fecha', 'AAAA-MM-DD', 'Estatus para la noche de ese día (entra ese día y sale al siguiente).'],
       ['fechaEntrada y fechaSalida', 'AAAA-MM-DD', 'Estatus para una estancia de varias noches. La salida debe ser posterior a la entrada.'],

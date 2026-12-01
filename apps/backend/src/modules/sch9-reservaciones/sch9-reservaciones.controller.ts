@@ -4,13 +4,17 @@ import { EstadoReservacion } from '@prisma/client';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { CrearReservacionDto } from './dto/crear-reservacion.dto';
 import { Sch9ReservacionesService } from './sch9-reservaciones.service';
+import { ReservasExternasService } from '../../common/reservas-externas/reservas-externas.service';
 
 @ApiTags('SCH-9 Reservaciones (Gestión de Reservas → Hospedaje)')
 @ApiSecurity('X-API-Key')
 @UseGuards(ApiKeyGuard)
 @Controller('reservaciones')
 export class Sch9ReservacionesController {
-  constructor(private readonly reservacionesService: Sch9ReservacionesService) {}
+  constructor(
+    private readonly reservacionesService: Sch9ReservacionesService,
+    private readonly reservasExternas: ReservasExternasService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -37,6 +41,14 @@ export class Sch9ReservacionesController {
     @Query('estado') estado?: EstadoReservacion,
   ) {
     return this.reservacionesService.listar({ noHabitacion, desde, hasta, estado });
+  }
+
+  @Get('externas')
+  @ApiOperation({
+    summary: 'Reservaciones publicadas por la API de Gestión de Reservas (por tipo de habitación); sin teléfono ni correo',
+  })
+  async externas() {
+    return this.reservasExternas.consultar();
   }
 
   @Get(':folioReserva')

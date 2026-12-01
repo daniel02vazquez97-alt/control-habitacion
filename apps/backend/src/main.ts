@@ -40,9 +40,9 @@ async function bootstrap() {
 
   // Documentación OpenAPI / Swagger en /api/docs
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Procedimiento FR08 Control de Habitaciones — API SOA')
+    .setTitle('Control de Habitaciones — API (Hotel Resort Sierra Madre · Hospedaje)')
     .setDescription(
-      'Documentación técnica interactiva de los 8 servicios SOA del área de Control de Habitación y sus integraciones con Recepción y Reservaciones.',
+      'APIs de Control de Habitaciones. Los otros equipos usan X-API-Key: pulsa Authorize, escribe la clave en X-API-Key y luego prueba los endpoints. Guía: /#/apis del frontend.',
     )
     .setVersion('1.0.0')
     .addBearerAuth()
@@ -50,7 +50,10 @@ async function bootstrap() {
     .build();
 
   const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document);
+  SwaggerModule.setup('api/docs', app, document, {
+    customSiteTitle: 'Control de Habitaciones · API',
+    swaggerOptions: { persistAuthorization: true },
+  });
 
   const port = process.env.PORT || 3000;
   await app.listen(port);

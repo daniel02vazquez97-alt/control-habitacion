@@ -4,6 +4,7 @@ import {
   ConflictException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -13,6 +14,7 @@ import {
   BitacoraEstado,
 } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { ReservasExternasService } from '../../common/reservas-externas/reservas-externas.service';
 import { randomUUID } from 'crypto';
 import { DireccionMensaje, EstadoMensajeIntegracion, EstadoReservacion, InterfaceIntegracion } from '@prisma/client';
 import { EdoHabitacionDto, TipoMovimiento } from './dto/edo-habitacion.dto';
@@ -50,6 +52,7 @@ export class Sch2InventarioService {
   constructor(
     private prisma: PrismaService,
     private eventEmitter: EventEmitter2,
+    @Optional() private reservasExternas?: ReservasExternasService,
   ) {}
 
   async consultarTodas(piso?: number, estado?: EstadoHabitacion): Promise<Habitacion[]> {
@@ -139,7 +142,7 @@ export class Sch2InventarioService {
     }
     const where: any = {};
     if (tipo) where.tipo = tipo.toUpperCase();
-    if (noHabitacion) where.noHabitacion = noHabitacion;
+    // noHabitacion se filtra al final: con fechas, el apartado por tipo considera todas las habitaciones del tipo.
     const porFechas = !!(fechaEntrada && fechaSalida);
     let entrada: Date | undefined;
     let salida: Date | undefined;
@@ -185,10 +188,36 @@ export class Sch2InventarioService {
         estatus: est,
       };
     });
+
+    // Reservaciones de Gestión de Reservas (API del Equipo 3): reservan por tipo, no por número.
+    // Por cada tipo se apartan tantas habitaciones libres como reservaciones coincidan en la noche más llena.
+    let externas: any;
+    if (porFechas && this.reservasExternas) {
+      const e = entrada!.toISOString().slice(0, 10);
+      const s = salida!.toISOString().slice(0, 10);
+      const { consulta, demanda } = await this.reservasExternas.demandaPorTipo(e, s);
+      for (const [tipoHab, n] of Object.entries(demanda)) {
+        lista
+          .filter((h) => h.tipoHabitacion === tipoHab && h.estatus === 'DISPONIBLE')
+          .slice(0, n)
+          .forEach((h) => (h.estatus = 'OCUPADA'));
+      }
+      externas = {
+        fuente: 'Gestión de Reservas',
+        disponible: consulta.disponible,
+        consultadoEn: consulta.consultadoEn,
+        apartadasPorTipo: demanda,
+      };
+    }
+
+    let resultado = lista;
+    if (noHabitacion) resultado = resultado.filter((h) => h.noHabitacion === noHabitacion);
+    if (estatus) resultado = resultado.filter((h) => h.estatus === estatus.toUpperCase());
     return {
       fechaHora: new Date().toISOString(),
       ...(porFechas ? { fechaEntrada: fechaEntrada!.slice(0, 10), fechaSalida: fechaSalida!.slice(0, 10) } : {}),
-      habitaciones: estatus ? lista.filter((h) => h.estatus === estatus.toUpperCase()) : lista,
+      ...(externas ? { reservasExternas: externas } : {}),
+      habitaciones: resultado,
     };
   }
 

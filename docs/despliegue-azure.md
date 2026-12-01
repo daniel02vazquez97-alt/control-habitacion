@@ -90,6 +90,10 @@ az containerapp replica list -n ca-control-habitacion-api -g rg-control-habitaci
 # Cambiar una variable (por ejemplo, la URL del webhook de Reservaciones cuando la tengan)
 az containerapp update -n ca-control-habitacion-api -g rg-control-habitaciones --set-env-vars "RESERVACIONES_WEBHOOK_URL=https://..."
 
+# Cambiar la API de Gestión de Reservas que se consulta para la disponibilidad (por omisión
+# https://reservas-smr.kodicx.dev/api/reservaciones; con el valor off se deja de consultar)
+az containerapp update -n ca-control-habitacion-api -g rg-control-habitaciones --set-env-vars "RESERVAS_API_URL=https://..."
+
 # Volver a cargar los datos demo (borra todo): agregar SEED_FORCE=true, esperar el reinicio y quitarlo
 az containerapp update -n ca-control-habitacion-api -g rg-control-habitaciones --set-env-vars "SEED_FORCE=true"
 az containerapp update -n ca-control-habitacion-api -g rg-control-habitaciones --remove-env-vars SEED_FORCE

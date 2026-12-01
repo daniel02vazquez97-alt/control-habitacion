@@ -283,3 +283,8 @@ export async function apiSimEdoHabitacion(
     body: JSON.stringify(dto),
   });
 }
+
+/** Reservaciones reales publicadas por la API de Gestión de Reservas (leídas a través de nuestro backend). */
+export async function apiReservasExternas() {
+  return apiRequest('/reservaciones/externas', { headers: cabeceraExterno });
+}
