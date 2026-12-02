@@ -80,9 +80,8 @@ const ENDPOINTS: Endpoint[] = [
       ['estatus', 'DISPONIBLE · OCUPADA · BLOQUEADA', 'Devuelve solo las habitaciones con ese estatus.'],
       ['tipo', 'SENCILLA · DOBLE · SUITE', 'Filtra por tipo de habitación.'],
       ['noHabitacion', 'texto', 'Consulta una sola habitación.'],
-      ['X-Equipo (encabezado)', 'RES · CIO · …', 'Recomendado: identifica a su equipo en la trazabilidad de Hospedaje.'],
     ],
-    ejemploPeticion: `curl "${API}/habitaciones/disponibles?fechaEntrada=2026-12-20&fechaSalida=2026-12-23&estatus=DISPONIBLE" \\\n  -H "X-API-Key: <clave>" -H "X-Equipo: RES"`,
+    ejemploPeticion: `curl "${API}/habitaciones/disponibles?fechaEntrada=2026-12-20&fechaSalida=2026-12-23&estatus=DISPONIBLE" \\\n  -H "X-API-Key: <clave>"`,
     ejemploRespuesta: `{
   "fechaHora": "2026-12-01T18:30:00.000Z",
   "fechaEntrada": "2026-12-20",

@@ -297,7 +297,6 @@ model ReservaExterna {
 model ConsultaDisponibilidad {
   id           String    @id @default(uuid())
   fechaHora    DateTime  @default(now())
-  equipo       String?
   ip           String?
   agente       String?
   parametros   Json
@@ -310,5 +309,4 @@ model ConsultaDisponibilidad {
 
   @@index([fechaHora])
   @@index([fechaEntrada, fechaSalida])
-  @@index([equipo])
 }

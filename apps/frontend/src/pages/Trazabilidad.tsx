@@ -66,7 +66,7 @@ const PorHabitacion: React.FC = () => {
             className="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" />
         </label>
         <p className="text-xs text-slate-500 max-w-md">
-          Muestra todo lo que pasó con la habitación y cada vez que la API 15 la informó a otro equipo para esa noche, con el motivo.
+          Muestra todo lo que pasó con la habitación y cada vez que la API 15 la informó para esa noche, con el motivo.
         </p>
       </div>
 
@@ -113,19 +113,19 @@ const PorHabitacion: React.FC = () => {
           <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-semibold text-slate-900">
-                Informes de disponibilidad a otros equipos ({data.informes.length})
+                Informes de disponibilidad ({data.informes.length})
               </h3>
               <span className="text-xs text-slate-500">Cada consulta a la API 15 que evaluó esta habitación para esa noche</span>
             </div>
             {data.informes.length === 0 ? (
-              <p className="text-xs text-slate-500">Ningún equipo ha consultado esa noche todavía.</p>
+              <p className="text-xs text-slate-500">Nadie ha consultado esa noche todavía.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-left text-slate-500 border-b border-slate-200">
                       <th className="py-2 pr-3">Cuándo</th>
-                      <th className="py-2 pr-3">Equipo</th>
+                      <th className="py-2 pr-3">Origen (IP)</th>
                       <th className="py-2 pr-3">Se informó</th>
                       <th className="py-2 pr-3">Motivo</th>
                       <th className="py-2 pr-3">¿Iba en la respuesta?</th>
@@ -136,7 +136,7 @@ const PorHabitacion: React.FC = () => {
                     {data.informes.map((i: any) => (
                       <tr key={i.id}>
                         <td className="py-2 pr-3 whitespace-nowrap font-mono">{hora(i.fechaHora)}</td>
-                        <td className="py-2 pr-3 font-semibold">{i.equipo}</td>
+                        <td className="py-2 pr-3 font-mono text-slate-500">{i.ip || '—'}</td>
                         <td className="py-2 pr-3"><Estatus e={i.estatus} /></td>
                         <td className="py-2 pr-3">{i.motivoTexto}{i.folios.length ? ` · ${i.folios.join(', ')}` : ''}</td>
                         <td className="py-2 pr-3">{i.mostrada ? 'Sí' : 'No (filtrada)'}</td>
@@ -180,12 +180,11 @@ const PorHabitacion: React.FC = () => {
 };
 
 const Consultas: React.FC = () => {
-  const [equipo, setEquipo] = useState('');
   const [desde, setDesde] = useState(hoy());
   const [abierta, setAbierta] = useState<string | null>(null);
   const { data = [], isFetching, error } = useQuery({
-    queryKey: ['trazaConsultas', equipo, desde],
-    queryFn: () => apiTrazabilidadConsultas({ equipo: equipo || undefined, desde, limite: 200 }),
+    queryKey: ['trazaConsultas', desde],
+    queryFn: () => apiTrazabilidadConsultas({ desde, limite: 200 }),
     refetchInterval: 15000,
   });
 
@@ -197,13 +196,8 @@ const Consultas: React.FC = () => {
           <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)}
             className="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" />
         </label>
-        <label className="text-xs font-semibold text-slate-600">
-          Equipo
-          <input value={equipo} onChange={(e) => setEquipo(e.target.value)} placeholder="RES, CIO, SIMULADOR…"
-            className="mt-1 block w-48 rounded-lg border border-slate-300 p-2 text-sm" />
-        </label>
         <p className="text-xs text-slate-500 max-w-md">
-          Cada consulta a la API 15: quién preguntó, con qué filtros y qué se respondió de cada habitación. Abre una fila para ver el detalle.
+          Cada consulta a la API 15: cuándo, con qué filtros y qué se respondió de cada habitación. Abre una fila para ver el detalle.
         </p>
       </div>
       {error ? (
@@ -217,7 +211,7 @@ const Consultas: React.FC = () => {
               <tr className="text-left text-slate-500 border-b border-slate-200">
                 <th className="py-2 px-3" />
                 <th className="py-2 pr-3">Cuándo</th>
-                <th className="py-2 pr-3">Equipo</th>
+                <th className="py-2 pr-3">Origen (IP)</th>
                 <th className="py-2 pr-3">Noches consultadas</th>
                 <th className="py-2 pr-3">Filtros</th>
                 <th className="py-2 pr-3">Disp.</th>
@@ -232,7 +226,7 @@ const Consultas: React.FC = () => {
                   <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setAbierta(abierta === c.id ? null : c.id)}>
                     <td className="py-2 px-3">{abierta === c.id ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}</td>
                     <td className="py-2 pr-3 whitespace-nowrap font-mono">{hora(c.fechaHora)}</td>
-                    <td className="py-2 pr-3 font-semibold">{c.equipo}</td>
+                    <td className="py-2 pr-3 font-mono text-slate-500">{c.ip || '—'}</td>
                     <td className="py-2 pr-3 whitespace-nowrap">{c.fechaEntrada ? `${c.fechaEntrada} → ${c.fechaSalida}` : 'Ahora (sin fecha)'}</td>
                     <td className="py-2 pr-3 font-mono text-[10px] text-slate-500">
                       {Object.entries(c.parametros || {}).filter(([k]) => !['fechaEntrada', 'fechaSalida', 'fecha'].includes(k)).map(([k, v]) => `${k}=${v}`).join(' · ') || '—'}
@@ -281,7 +275,7 @@ export const Trazabilidad: React.FC = () => {
           <History className="w-6 h-6 text-blue-600" /> Trazabilidad
         </h2>
         <p className="text-sm text-slate-500">
-          Qué pasó con cada habitación, qué se informó de ella a los otros equipos, cuándo y por qué.
+          Qué pasó con cada habitación, qué se informó de ella por la API 15, cuándo y por qué.
         </p>
       </div>
       <div className="flex gap-2 border-b border-slate-200">

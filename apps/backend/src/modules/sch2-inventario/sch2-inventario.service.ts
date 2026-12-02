@@ -280,7 +280,7 @@ export class Sch2InventarioService {
 
   /** Guarda en ConsultaDisponibilidad quién consultó la API 15, con qué filtros y qué se informó. */
   async registrarConsulta(
-    origen: { equipo?: string; ip?: string; agente?: string },
+    origen: { ip?: string; agente?: string },
     parametros: Record<string, string | undefined>,
     evaluacion: Awaited<ReturnType<Sch2InventarioService['evaluarDisponibilidad']>>,
   ) {
@@ -289,7 +289,6 @@ export class Sch2InventarioService {
       const limpios = Object.fromEntries(Object.entries(parametros).filter(([, v]) => v));
       await this.prisma.consultaDisponibilidad.create({
         data: {
-          equipo: origen.equipo?.slice(0, 60) || null,
           ip: origen.ip?.slice(0, 60) || null,
           agente: origen.agente?.slice(0, 200) || null,
           parametros: limpios,

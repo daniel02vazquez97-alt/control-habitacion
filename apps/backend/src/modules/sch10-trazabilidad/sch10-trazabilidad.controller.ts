@@ -23,16 +23,14 @@ export class Sch10TrazabilidadController {
 
   @Get('consultas')
   @ApiOperation({ summary: 'Bitácora de consultas a la API 15 (quién preguntó y qué se le respondió)' })
-  @ApiQuery({ name: 'equipo', required: false })
   @ApiQuery({ name: 'desde', required: false, description: 'AAAA-MM-DD' })
   @ApiQuery({ name: 'hasta', required: false, description: 'AAAA-MM-DD' })
   @ApiQuery({ name: 'limite', required: false, type: Number })
   async consultas(
-    @Query('equipo') equipo?: string,
     @Query('desde') desde?: string,
     @Query('hasta') hasta?: string,
     @Query('limite') limite?: number,
   ) {
-    return this.servicio.consultas({ equipo, desde, hasta, limite });
+    return this.servicio.consultas({ desde, hasta, limite });
   }
 }

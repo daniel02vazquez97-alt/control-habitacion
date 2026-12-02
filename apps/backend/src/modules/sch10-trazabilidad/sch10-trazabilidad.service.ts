@@ -77,7 +77,7 @@ export class Sch10TrazabilidadService {
         return {
           id: c.id,
           fechaHora: c.fechaHora,
-          equipo: c.equipo || 'Sin identificar',
+          ip: c.ip,
           parametros: c.parametros,
           fechaEntrada: f10(c.fechaEntrada),
           fechaSalida: f10(c.fechaSalida),
@@ -115,8 +115,8 @@ export class Sch10TrazabilidadService {
       ...informes.map((i) => ({
         fechaHora: i.fechaHora,
         tipo: 'CONSULTA',
-        titulo: `Informada como ${i.estatus} a ${i.equipo}${i.mostrada ? '' : ' (no incluida en la respuesta por los filtros)'}`,
-        actor: i.equipo,
+        titulo: `Informada como ${i.estatus} por la API 15${i.mostrada ? '' : ' (no incluida en la respuesta por los filtros)'}`,
+        actor: i.ip ? `Consulta desde ${i.ip}` : 'Consulta a la API 15',
         detalle: `${i.motivoTexto}${i.folios.length ? ` · folios ${i.folios.join(', ')}` : ''} · consulta ${i.fechaEntrada ?? 'sin fecha'}${i.fechaSalida ? ` → ${i.fechaSalida}` : ''}`,
       })),
     ].sort((a, b) => +new Date(b.fechaHora) - +new Date(a.fechaHora));
@@ -142,9 +142,8 @@ export class Sch10TrazabilidadService {
   }
 
   /** Bitácora de consultas a la API 15. */
-  async consultas(filtros: { equipo?: string; desde?: string; hasta?: string; limite?: number }) {
+  async consultas(filtros: { desde?: string; hasta?: string; limite?: number }) {
     const where: any = {};
-    if (filtros.equipo) where.equipo = filtros.equipo;
     if (filtros.desde || filtros.hasta) {
       where.fechaHora = {};
       if (filtros.desde) where.fechaHora.gte = aFechaUTC(filtros.desde);
@@ -158,7 +157,6 @@ export class Sch10TrazabilidadService {
     return filas.map((c) => ({
       id: c.id,
       fechaHora: c.fechaHora,
-      equipo: c.equipo || 'Sin identificar',
       ip: c.ip,
       parametros: c.parametros,
       fechaEntrada: f10(c.fechaEntrada),

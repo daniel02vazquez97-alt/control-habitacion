@@ -229,8 +229,7 @@ export async function apiReintentarMensajeIntegracion(id: string) {
 // Gestión de Reservas (RES) y Servicio de Recepción (CIO) llaman nuestras APIs con su X-API-Key.
 // ---------------------------------------------
 const CLAVE_DEMO_EXTERNOS = 'demo-recepcion-key';
-// X-Equipo identifica quién consulta en la trazabilidad; el simulador se registra como SIMULADOR.
-const cabeceraExterno = { 'X-API-Key': CLAVE_DEMO_EXTERNOS, 'X-Equipo': 'SIMULADOR' };
+const cabeceraExterno = { 'X-API-Key': CLAVE_DEMO_EXTERNOS };
 
 export interface NuevaReservacion {
   folioReserva: string;
@@ -298,7 +297,7 @@ export async function apiTrazabilidadHabitacion(noHabitacion: string, fecha?: st
   return apiRequest(`/trazabilidad/habitaciones/${encodeURIComponent(noHabitacion)}${q}`);
 }
 
-export async function apiTrazabilidadConsultas(filtros: { equipo?: string; desde?: string; hasta?: string; limite?: number }) {
+export async function apiTrazabilidadConsultas(filtros: { desde?: string; hasta?: string; limite?: number }) {
   const p = new URLSearchParams();
   Object.entries(filtros).forEach(([k, v]) => v !== undefined && v !== '' && p.append(k, String(v)));
   const q = p.toString() ? `?${p.toString()}` : '';
