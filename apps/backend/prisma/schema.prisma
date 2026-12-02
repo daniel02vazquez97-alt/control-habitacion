@@ -269,3 +269,24 @@ model Reservacion {
   @@index([habitacionId])
   @@index([fechaEntrada, fechaSalida])
 }
+
+// Copia de las reservaciones publicadas por la API de Gestión de Reservas (Equipo 3).
+// Reservan por tipo de habitación; no se guardan teléfono ni correo del huésped.
+model ReservaExterna {
+  id                    String   @id @default(uuid())
+  folioReserva          String   @unique
+  huesped               String?
+  fechaEntrada          DateTime @db.Date
+  fechaSalida           DateTime @db.Date
+  tipoHabitacion        String
+  numeroPersonas        Int?
+  estatus               String
+  vigente               Boolean  @default(true)
+  enFuente              Boolean  @default(true)
+  primeraSincronizacion DateTime @default(now())
+  ultimaSincronizacion  DateTime @default(now())
+  actualizadaEn         DateTime @updatedAt
+
+  @@index([fechaEntrada, fechaSalida])
+  @@index([tipoHabitacion])
+}

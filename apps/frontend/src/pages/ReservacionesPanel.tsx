@@ -389,7 +389,9 @@ export const ReservacionesPanel: React.FC = () => {
           </div>
           {externas && (
             <span className={`text-[11px] px-2.5 py-1 rounded-full border font-semibold ${(externas as any).disponible ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
-              {(externas as any).disponible ? 'API de Reservas conectada' : `Sin conexión: ${(externas as any).error || 'no responde'}`}
+              {(externas as any).disponible
+                ? 'API de Reservas conectada · copia guardada en la base de datos'
+                : `Sin conexión (${(externas as any).error || 'no responde'}): se usa la última copia guardada`}
             </span>
           )}
         </div>
