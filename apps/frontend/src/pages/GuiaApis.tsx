@@ -80,18 +80,19 @@ const ENDPOINTS: Endpoint[] = [
       ['estatus', 'DISPONIBLE · OCUPADA · BLOQUEADA', 'Devuelve solo las habitaciones con ese estatus.'],
       ['tipo', 'SENCILLA · DOBLE · SUITE', 'Filtra por tipo de habitación.'],
       ['noHabitacion', 'texto', 'Consulta una sola habitación.'],
+      ['X-Equipo (encabezado)', 'RES · CIO · …', 'Recomendado: identifica a su equipo en la trazabilidad de Hospedaje.'],
     ],
-    ejemploPeticion: `curl "${API}/habitaciones/disponibles?fechaEntrada=2026-12-20&fechaSalida=2026-12-23&estatus=DISPONIBLE" \\\n  -H "X-API-Key: <clave>"`,
+    ejemploPeticion: `curl "${API}/habitaciones/disponibles?fechaEntrada=2026-12-20&fechaSalida=2026-12-23&estatus=DISPONIBLE" \\\n  -H "X-API-Key: <clave>" -H "X-Equipo: RES"`,
     ejemploRespuesta: `{
   "fechaHora": "2026-12-01T18:30:00.000Z",
   "fechaEntrada": "2026-12-20",
   "fechaSalida": "2026-12-23",
   "habitaciones": [
-    { "noHabitacion": "101", "tipoHabitacion": "SENCILLA", "capacidadPersonas": 2, "estatus": "DISPONIBLE" },
-    { "noHabitacion": "205", "tipoHabitacion": "DOBLE", "capacidadPersonas": 4, "estatus": "DISPONIBLE" }
+    { "noHabitacion": "101", "tipoHabitacion": "SENCILLA", "capacidadPersonas": 2, "estatus": "DISPONIBLE", "motivo": "LIBRE", "folios": [] },
+    { "noHabitacion": "205", "tipoHabitacion": "DOBLE", "capacidadPersonas": 4, "estatus": "DISPONIBLE", "motivo": "LIBRE", "folios": [] }
   ]
 }`,
-    errores: '400 fechas inválidas · 401 sin clave o clave incorrecta',
+    errores: '400 fechas inválidas · 401 sin clave o clave incorrecta. Cada habitación trae motivo (LIBRE, RESERVACION, RESERVA_EXTERNA, HUESPED_ALOJADO, BLOQUEADA_POR_DANIO; sin fecha: LISTA_PARA_ENTREGA, EN_LIMPIEZA, PENDIENTE_INSPECCION) y folios de las reservaciones que la ocupan. Cada consulta queda registrada para la trazabilidad.',
   },
   {
     id: 'api14',

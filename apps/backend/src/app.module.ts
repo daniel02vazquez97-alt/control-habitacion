@@ -16,6 +16,7 @@ import { Sch6InspeccionModule } from './modules/sch6-inspeccion/sch6-inspeccion.
 import { Sch7ReportesModule } from './modules/sch7-reportes/sch7-reportes.module';
 import { Sch8DocumentosModule } from './modules/sch8-documentos/sch8-documentos.module';
 import { Sch9ReservacionesModule } from './modules/sch9-reservaciones/sch9-reservaciones.module';
+import { Sch10TrazabilidadModule } from './modules/sch10-trazabilidad/sch10-trazabilidad.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { Sch9ReservacionesModule } from './modules/sch9-reservaciones/sch9-reser
     Sch7ReportesModule,
     Sch8DocumentosModule,
     Sch9ReservacionesModule,
+    Sch10TrazabilidadModule,
   ],
   controllers: [HealthController],
 })

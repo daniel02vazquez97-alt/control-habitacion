@@ -131,18 +131,37 @@ export class Sch2InventarioService {
     fecha?: string,
     noHabitacion?: string,
   ) {
+    return (await this.evaluarDisponibilidad({ estatus, tipo, fechaEntrada, fechaSalida, fecha, noHabitacion })).respuesta;
+  }
+
+  /**
+   * Calcula la API 15 y devuelve, además de la respuesta, la evaluación de TODAS las habitaciones
+   * (también las que los filtros dejaron fuera) para registrarla en la trazabilidad.
+   * motivo: LIBRE | LISTA_PARA_ENTREGA | BLOQUEADA_POR_DANIO | RESERVACION | HUESPED_ALOJADO |
+   *         RESERVA_EXTERNA | EN_LIMPIEZA | PENDIENTE_INSPECCION
+   */
+  async evaluarDisponibilidad(f: {
+    estatus?: string;
+    tipo?: string;
+    fechaEntrada?: string;
+    fechaSalida?: string;
+    fecha?: string;
+    noHabitacion?: string;
+  }) {
+    let { fechaEntrada, fechaSalida } = f;
+    const { estatus, tipo, fecha, noHabitacion } = f;
     // ?fecha=AAAA-MM-DD equivale a la noche de ese día: entrada = fecha, salida = fecha + 1
     if (fecha && !(fechaEntrada && fechaSalida)) {
-      const f = aFechaUTC(fecha);
-      if (isNaN(+f)) {
+      const d = aFechaUTC(fecha);
+      if (isNaN(+d)) {
         throw new BadRequestException({ codigo: 'FECHAS_INVALIDAS', mensaje: 'Envía fecha como AAAA-MM-DD.' });
       }
-      fechaEntrada = f.toISOString().slice(0, 10);
-      fechaSalida = new Date(+f + 86400000).toISOString().slice(0, 10);
+      fechaEntrada = d.toISOString().slice(0, 10);
+      fechaSalida = new Date(+d + 86400000).toISOString().slice(0, 10);
     }
     const where: any = {};
     if (tipo) where.tipo = tipo.toUpperCase();
-    // noHabitacion se filtra al final: con fechas, el apartado por tipo considera todas las habitaciones del tipo.
+    // noHabitacion y estatus se filtran al final: el apartado por tipo considera todas las habitaciones del tipo.
     const porFechas = !!(fechaEntrada && fechaSalida);
     let entrada: Date | undefined;
     let salida: Date | undefined;
@@ -167,25 +186,46 @@ export class Sch2InventarioService {
                 fechaEntrada: { lt: salida },
                 fechaSalida: { gt: entrada },
               },
-              select: { id: true },
+              select: { folioReserva: true },
             },
           }
         : undefined,
     });
     const hoy = aFechaUTC(new Date().toISOString());
+    const MOTIVO_SIN_FECHA: Record<string, string> = {
+      VACANTE_INSPECCIONADA: 'LISTA_PARA_ENTREGA',
+      BLOQUEADA: 'BLOQUEADA_POR_DANIO',
+      OCUPADA: 'HUESPED_ALOJADO',
+      VACANTE_SUCIA: 'EN_LIMPIEZA',
+      VACANTE_LIMPIA: 'PENDIENTE_INSPECCION',
+    };
     const lista = habitaciones.map((h: any) => {
       let est = obtenerEstadoExterno(h.estado as unknown as EstadoHabitacionInterno) as string;
+      let motivo = MOTIVO_SIN_FECHA[h.estado] ?? 'LIBRE';
+      let folios: string[] = [];
       if (porFechas) {
-        if (h.estado === EstadoHabitacion.BLOQUEADA) est = 'BLOQUEADA';
-        else if (h.reservaciones.length > 0) est = 'OCUPADA';
-        else if (entrada! <= hoy && h.estado === EstadoHabitacion.OCUPADA) est = 'OCUPADA';
-        else est = 'DISPONIBLE';
+        if (h.estado === EstadoHabitacion.BLOQUEADA) {
+          est = 'BLOQUEADA';
+          motivo = 'BLOQUEADA_POR_DANIO';
+        } else if (h.reservaciones.length > 0) {
+          est = 'OCUPADA';
+          motivo = 'RESERVACION';
+          folios = h.reservaciones.map((r: any) => r.folioReserva);
+        } else if (entrada! <= hoy && h.estado === EstadoHabitacion.OCUPADA) {
+          est = 'OCUPADA';
+          motivo = 'HUESPED_ALOJADO';
+        } else {
+          est = 'DISPONIBLE';
+          motivo = 'LIBRE';
+        }
       }
       return {
-        noHabitacion: h.noHabitacion,
-        tipoHabitacion: h.tipo,
-        capacidadPersonas: CAPACIDAD_POR_TIPO[h.tipo] ?? null,
+        noHabitacion: h.noHabitacion as string,
+        tipoHabitacion: h.tipo as string,
+        capacidadPersonas: (CAPACIDAD_POR_TIPO[h.tipo] ?? null) as number | null,
         estatus: est,
+        motivo,
+        folios,
       };
     });
 
@@ -195,12 +235,16 @@ export class Sch2InventarioService {
     if (porFechas && this.reservasExternas) {
       const e = entrada!.toISOString().slice(0, 10);
       const s = salida!.toISOString().slice(0, 10);
-      const { consulta, demanda } = await this.reservasExternas.demandaPorTipo(e, s);
+      const { consulta, demanda, folios } = await this.reservasExternas.demandaPorTipo(e, s);
       for (const [tipoHab, n] of Object.entries(demanda)) {
         lista
           .filter((h) => h.tipoHabitacion === tipoHab && h.estatus === 'DISPONIBLE')
           .slice(0, n)
-          .forEach((h) => (h.estatus = 'OCUPADA'));
+          .forEach((h) => {
+            h.estatus = 'OCUPADA';
+            h.motivo = 'RESERVA_EXTERNA';
+            h.folios = folios[tipoHab] ?? [];
+          });
       }
       externas = {
         fuente: 'Gestión de Reservas',
@@ -210,15 +254,56 @@ export class Sch2InventarioService {
       };
     }
 
-    let resultado = lista;
-    if (noHabitacion) resultado = resultado.filter((h) => h.noHabitacion === noHabitacion);
-    if (estatus) resultado = resultado.filter((h) => h.estatus === estatus.toUpperCase());
-    return {
+    const mostrada = (h: (typeof lista)[number]) =>
+      (!noHabitacion || h.noHabitacion === noHabitacion) && (!estatus || h.estatus === estatus.toUpperCase());
+    const resultado = lista.filter(mostrada);
+    const respuesta = {
       fechaHora: new Date().toISOString(),
       ...(porFechas ? { fechaEntrada: fechaEntrada!.slice(0, 10), fechaSalida: fechaSalida!.slice(0, 10) } : {}),
       ...(externas ? { reservasExternas: externas } : {}),
       habitaciones: resultado,
     };
+    return {
+      respuesta,
+      fechaEntrada: porFechas ? entrada : undefined,
+      fechaSalida: porFechas ? salida : undefined,
+      evaluadas: lista.map((h) => ({
+        noHabitacion: h.noHabitacion,
+        tipoHabitacion: h.tipoHabitacion,
+        estatus: h.estatus,
+        motivo: h.motivo,
+        folios: h.folios,
+        mostrada: mostrada(h),
+      })),
+    };
+  }
+
+  /** Guarda en ConsultaDisponibilidad quién consultó la API 15, con qué filtros y qué se informó. */
+  async registrarConsulta(
+    origen: { equipo?: string; ip?: string; agente?: string },
+    parametros: Record<string, string | undefined>,
+    evaluacion: Awaited<ReturnType<Sch2InventarioService['evaluarDisponibilidad']>>,
+  ) {
+    try {
+      const contar = (e: string) => evaluacion.evaluadas.filter((x) => x.estatus === e).length;
+      const limpios = Object.fromEntries(Object.entries(parametros).filter(([, v]) => v));
+      await this.prisma.consultaDisponibilidad.create({
+        data: {
+          equipo: origen.equipo?.slice(0, 60) || null,
+          ip: origen.ip?.slice(0, 60) || null,
+          agente: origen.agente?.slice(0, 200) || null,
+          parametros: limpios,
+          fechaEntrada: evaluacion.fechaEntrada ?? null,
+          fechaSalida: evaluacion.fechaSalida ?? null,
+          disponibles: contar('DISPONIBLE'),
+          ocupadas: contar('OCUPADA'),
+          bloqueadas: contar('BLOQUEADA'),
+          detalle: evaluacion.evaluadas as any,
+        },
+      });
+    } catch (e: any) {
+      this.logger.error(`No se pudo registrar la consulta de disponibilidad: ${e?.message}`);
+    }
   }
 
   /** Interface 14 EdoHabitacion: CHECKIN -> OCUPADA, CHECKOUT -> VACANTE_SUCIA. */

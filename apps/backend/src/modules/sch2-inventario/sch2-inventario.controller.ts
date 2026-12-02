@@ -9,8 +9,10 @@ import {
   HttpCode,
   HttpStatus,
   applyDecorators,
+  Headers,
+  Req,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery, ApiSecurity, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery, ApiSecurity, ApiParam, ApiHeader } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { EstadoHabitacion, OrigenBitacora, RolEmpleado } from '@prisma/client';
 import { Sch2InventarioService } from './sch2-inventario.service';
@@ -58,6 +60,7 @@ export class Sch2InventarioController {
   @ApiQuery({ name: 'fechaSalida', required: false, description: 'AAAA-MM-DD' })
   @ApiQuery({ name: 'fecha', required: false, description: 'AAAA-MM-DD; estatus para la noche de esa fecha (atajo de fechaEntrada=fecha y fechaSalida=fecha+1)' })
   @ApiQuery({ name: 'noHabitacion', required: false, description: 'Consultar solo una habitación' })
+  @ApiHeader({ name: 'X-Equipo', required: false, description: 'Equipo que consulta (RES, CIO…); queda en la trazabilidad' })
   @ApiResponse({ status: 200, description: 'Lista de habitaciones con número, tipo, capacidad y estatus' })
   @ApiResponse({ status: 400, description: 'Fechas inválidas' })
   @ApiResponse({ status: 401, description: 'API Key inválida' })
@@ -68,8 +71,22 @@ export class Sch2InventarioController {
     @Query('fechaSalida') fechaSalida?: string,
     @Query('fecha') fecha?: string,
     @Query('noHabitacion') noHabitacion?: string,
+    @Headers('x-equipo') equipo?: string,
+    @Req() req?: any,
   ) {
-    return this.inventarioService.consultarDisponibilidad(estatus, tipo, fechaEntrada, fechaSalida, fecha, noHabitacion);
+    const parametros = { estatus, tipo, fechaEntrada, fechaSalida, fecha, noHabitacion };
+    const evaluacion = await this.inventarioService.evaluarDisponibilidad(parametros);
+    // Trazabilidad: queda registrado quién consultó y qué se informó de cada habitación.
+    await this.inventarioService.registrarConsulta(
+      {
+        equipo,
+        ip: (req?.headers?.['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req?.ip,
+        agente: req?.headers?.['user-agent'],
+      },
+      parametros,
+      evaluacion,
+    );
+    return evaluacion.respuesta;
   }
 
   @Get(':id')

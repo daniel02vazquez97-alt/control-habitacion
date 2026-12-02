@@ -290,3 +290,25 @@ model ReservaExterna {
   @@index([fechaEntrada, fechaSalida])
   @@index([tipoHabitacion])
 }
+
+// Trazabilidad de la API 15 (DispHabitaciones): cada consulta con lo que se informó de cada habitación.
+// detalle = [{ noHabitacion, tipoHabitacion, estatus, motivo, folios, mostrada }]; mostrada indica si
+// la habitación iba en la respuesta (las demás quedaron fuera por los filtros estatus/tipo/noHabitacion).
+model ConsultaDisponibilidad {
+  id           String    @id @default(uuid())
+  fechaHora    DateTime  @default(now())
+  equipo       String?
+  ip           String?
+  agente       String?
+  parametros   Json
+  fechaEntrada DateTime? @db.Date
+  fechaSalida  DateTime? @db.Date
+  disponibles  Int
+  ocupadas     Int
+  bloqueadas   Int
+  detalle      Json
+
+  @@index([fechaHora])
+  @@index([fechaEntrada, fechaSalida])
+  @@index([equipo])
+}

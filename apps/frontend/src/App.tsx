@@ -11,6 +11,7 @@ import { GerentePanel } from './pages/GerentePanel';
 import { IntegracionesPanel } from './pages/IntegracionesPanel';
 import { ReservacionesPanel } from './pages/ReservacionesPanel';
 import { GuiaApis } from './pages/GuiaApis';
+import { Trazabilidad } from './pages/Trazabilidad';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -38,6 +39,7 @@ export const App: React.FC = () => {
               <Route path="/gerente" element={<GerentePanel />} />
               <Route path="/integraciones" element={<IntegracionesPanel />} />
               <Route path="/reservaciones" element={<ReservacionesPanel />} />
+              <Route path="/trazabilidad" element={<Trazabilidad />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/tablero" replace />} />
