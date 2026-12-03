@@ -175,6 +175,12 @@ export class Sch2InventarioService {
         });
       }
     }
+    // Con fechas: primero se sincronizan las reservaciones de Gestión de Reservas (y se les asigna habitación).
+    let externas: any;
+    if (porFechas && this.reservasExternas) {
+      const consulta = await this.reservasExternas.consultar();
+      externas = { fuente: 'Gestión de Reservas', disponible: consulta.disponible, consultadoEn: consulta.consultadoEn };
+    }
     const habitaciones = await this.prisma.habitacion.findMany({
       where,
       orderBy: { noHabitacion: 'asc' },
@@ -186,6 +192,10 @@ export class Sch2InventarioService {
                 fechaEntrada: { lt: salida },
                 fechaSalida: { gt: entrada },
               },
+              select: { folioReserva: true },
+            },
+            reservasExternas: {
+              where: { vigente: true, enFuente: true, fechaEntrada: { lt: salida }, fechaSalida: { gt: entrada } },
               select: { folioReserva: true },
             },
           }
@@ -211,6 +221,10 @@ export class Sch2InventarioService {
           est = 'OCUPADA';
           motivo = 'RESERVACION';
           folios = h.reservaciones.map((r: any) => r.folioReserva);
+        } else if (h.reservasExternas.length > 0) {
+          est = 'OCUPADA';
+          motivo = 'RESERVA_EXTERNA';
+          folios = h.reservasExternas.map((r: any) => r.folioReserva);
         } else if (entrada! <= hoy && h.estado === EstadoHabitacion.OCUPADA) {
           est = 'OCUPADA';
           motivo = 'HUESPED_ALOJADO';
@@ -228,31 +242,6 @@ export class Sch2InventarioService {
         folios,
       };
     });
-
-    // Reservaciones de Gestión de Reservas (API del Equipo 3): reservan por tipo, no por número.
-    // Por cada tipo se apartan tantas habitaciones libres como reservaciones coincidan en la noche más llena.
-    let externas: any;
-    if (porFechas && this.reservasExternas) {
-      const e = entrada!.toISOString().slice(0, 10);
-      const s = salida!.toISOString().slice(0, 10);
-      const { consulta, demanda, folios } = await this.reservasExternas.demandaPorTipo(e, s);
-      for (const [tipoHab, n] of Object.entries(demanda)) {
-        lista
-          .filter((h) => h.tipoHabitacion === tipoHab && h.estatus === 'DISPONIBLE')
-          .slice(0, n)
-          .forEach((h) => {
-            h.estatus = 'OCUPADA';
-            h.motivo = 'RESERVA_EXTERNA';
-            h.folios = folios[tipoHab] ?? [];
-          });
-      }
-      externas = {
-        fuente: 'Gestión de Reservas',
-        disponible: consulta.disponible,
-        consultadoEn: consulta.consultadoEn,
-        apartadasPorTipo: demanda,
-      };
-    }
 
     const mostrada = (h: (typeof lista)[number]) =>
       (!noHabitacion || h.noHabitacion === noHabitacion) && (!estatus || h.estatus === estatus.toUpperCase());
@@ -349,6 +338,11 @@ export class Sch2InventarioService {
       await this.prisma.reservacion.updateMany({
         where: { folioReserva: dto.folioReserva, habitacionId: habitacion.id, estado: EstadoReservacion.CONFIRMADA },
         data: { estado: EstadoReservacion.EN_CURSO },
+      });
+      // Si el folio es de Gestión de Reservas, la reservación queda en la habitación real del check-in.
+      await this.prisma.reservaExterna.updateMany({
+        where: { folioReserva: dto.folioReserva },
+        data: { habitacionId: habitacion.id },
       });
     } else {
       await this.finalizarEstanciasEnCurso(habitacion.id, dto.folioReserva);

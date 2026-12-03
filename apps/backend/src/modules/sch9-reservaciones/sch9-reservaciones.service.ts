@@ -84,6 +84,23 @@ export class Sch9ReservacionesService {
         fechaSalida: { gt: entrada },
       },
     });
+    const choqueExterno = choque
+      ? null
+      : await this.prisma.reservaExterna.findFirst({
+          where: {
+            habitacionId: habitacion.id,
+            vigente: true,
+            enFuente: true,
+            fechaEntrada: { lt: salida },
+            fechaSalida: { gt: entrada },
+          },
+        });
+    if (choqueExterno) {
+      throw new ConflictException({
+        codigo: 'HABITACION_YA_RESERVADA',
+        mensaje: `La habitación ${dto.noHabitacion} ya está asignada del ${formato(choqueExterno.fechaEntrada)} al ${formato(choqueExterno.fechaSalida)} a la reservación ${choqueExterno.folioReserva} de Gestión de Reservas.`,
+      });
+    }
     if (choque) {
       throw new ConflictException({
         codigo: 'HABITACION_YA_RESERVADA',

@@ -19,7 +19,7 @@ export const TEXTO_MOTIVO: Record<string, string> = {
   BLOQUEADA_POR_DANIO: 'Bloqueada por daño',
   RESERVACION: 'Reservación con habitación asignada',
   HUESPED_ALOJADO: 'Huésped alojado',
-  RESERVA_EXTERNA: 'Apartada por reservación de Gestión de Reservas',
+  RESERVA_EXTERNA: 'Reservada por Gestión de Reservas',
   EN_LIMPIEZA: 'Vacante sucia, en limpieza',
   PENDIENTE_INSPECCION: 'Vacante limpia, falta inspección',
 };
@@ -49,8 +49,9 @@ export class Sch10TrazabilidadService {
       }),
       this.prisma.reservacion.findMany({ where: { habitacionId: hab.id }, orderBy: { fechaEntrada: 'desc' }, take: 50 }),
       this.prisma.reservaExterna.findMany({
-        where: { tipoHabitacion: hab.tipo, fechaEntrada: { lte: dia }, fechaSalida: { gt: dia } },
-        orderBy: { fechaEntrada: 'asc' },
+        where: { habitacionId: hab.id },
+        orderBy: { fechaEntrada: 'desc' },
+        take: 50,
       }),
       this.prisma.consultaDisponibilidad.findMany({
         where: {
@@ -105,6 +106,13 @@ export class Sch10TrazabilidadService {
         actor: m.direccion === 'ENTRANTE' ? 'Sistema externo' : 'Hospedaje',
         detalle: JSON.stringify(m.payload),
       })),
+      ...externas.map((r) => ({
+        fechaHora: r.primeraSincronizacion,
+        tipo: 'RESERVACION',
+        titulo: `Reservación ${r.folioReserva} de Gestión de Reservas asignada a esta habitación (${f10(r.fechaEntrada)} → ${f10(r.fechaSalida)})`,
+        actor: 'Gestión de Reservas',
+        detalle: `Estatus: ${r.estatus}${r.vigente && r.enFuente ? '' : ' (ya no ocupa la habitación)'}${r.huesped ? ` · ${r.huesped}` : ''}`,
+      })),
       ...reservaciones.map((r) => ({
         fechaHora: r.creadaEn,
         tipo: 'RESERVACION',
@@ -129,7 +137,7 @@ export class Sch10TrazabilidadService {
       reservacionesQueCubren: reservaciones
         .filter((r) => r.fechaEntrada <= dia && r.fechaSalida > dia)
         .map((r) => ({ folioReserva: r.folioReserva, fechaEntrada: f10(r.fechaEntrada), fechaSalida: f10(r.fechaSalida), estado: r.estado, huesped: r.huesped })),
-      reservasExternasDelTipo: externas.map((r) => ({
+      reservasExternas: externas.filter((r) => r.fechaEntrada <= dia && r.fechaSalida > dia).map((r) => ({
         folioReserva: r.folioReserva,
         fechaEntrada: f10(r.fechaEntrada),
         fechaSalida: f10(r.fechaSalida),

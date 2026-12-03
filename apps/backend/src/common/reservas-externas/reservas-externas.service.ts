@@ -145,7 +145,13 @@ export class ReservasExternasService {
           e.vigente !== datos.vigente ||
           !e.enFuente
         ) {
-          await this.prisma.reservaExterna.update({ where: { id: e.id }, data: { ...datos, ultimaSincronizacion: ahora } });
+          // Si cambiaron fechas o tipo, se libera la habitación asignada para volver a asignarla.
+          const reasignar =
+            +e.fechaEntrada !== +datos.fechaEntrada || +e.fechaSalida !== +datos.fechaSalida || e.tipoHabitacion !== datos.tipoHabitacion;
+          await this.prisma.reservaExterna.update({
+            where: { id: e.id },
+            data: { ...datos, ultimaSincronizacion: ahora, ...(reasignar ? { habitacionId: null } : {}) },
+          });
           actualizadas.push(r.folioReserva);
         } else {
           sinCambios.push(r.folioReserva);
@@ -164,7 +170,8 @@ export class ReservasExternasService {
           data: { enFuente: false, ultimaSincronizacion: ahora },
         });
       }
-      if (nuevas.length || actualizadas.length || retiradas.length) {
+      const asignadas = await this.asignarHabitaciones();
+      if (nuevas.length || actualizadas.length || retiradas.length || asignadas.length) {
         await this.prisma.mensajeIntegracion.create({
           data: {
             idMensaje: randomUUID(),
@@ -176,6 +183,7 @@ export class ReservasExternasService {
               nuevas,
               actualizadas,
               retiradas: retiradas.map((x) => x.folioReserva),
+              habitacionesAsignadas: asignadas,
               totalEnFuente: reservaciones.length,
             } as any,
             estado: EstadoMensajeIntegracion.PROCESADO,
@@ -214,27 +222,64 @@ export class ReservasExternasService {
   }
 
   /**
-   * Para cada tipo de habitación, el máximo de reservaciones vigentes que coinciden en una misma noche
-   * dentro de [entrada, salida). Ese número de habitaciones del tipo queda apartado.
+   * Gestión de Reservas solo indica el tipo de habitación. A cada reservación vigente sin habitación se le asigna
+   * la primera habitación de ese tipo (por número) que no esté bloqueada ni tenga otra reservación en esas fechas.
+   * Devuelve los folios asignados como "FOLIO→NÚMERO". Si no hay habitación libre, queda sin asignar (sobreventa).
    */
-  async demandaPorTipo(entrada: string, salida: string): Promise<{ consulta: ConsultaReservasExternas; demanda: Record<string, number>; folios: Record<string, string[]> }> {
-    const consulta = await this.consultar();
-    const vigentes = consulta.reservaciones.filter((r) => r.vigente && r.fechaEntrada < salida && r.fechaSalida > entrada);
-    const demanda: Record<string, number> = {};
-    const folios: Record<string, string[]> = {};
-    const noches: string[] = [];
-    for (let d = new Date(`${entrada}T00:00:00Z`); d.toISOString().slice(0, 10) < salida; d.setUTCDate(d.getUTCDate() + 1)) {
-      noches.push(d.toISOString().slice(0, 10));
-      if (noches.length > 400) break;
-    }
-    for (const noche of noches) {
-      const porTipo: Record<string, number> = {};
-      for (const r of vigentes) {
-        if (r.fechaEntrada <= noche && noche < r.fechaSalida) porTipo[r.tipoHabitacion] = (porTipo[r.tipoHabitacion] || 0) + 1;
+  async asignarHabitaciones(): Promise<string[]> {
+    const vigentes = ['CONFIRMADA', 'EN_CURSO'] as any;
+    const pendientes = await this.prisma.reservaExterna.findMany({
+      where: { vigente: true, enFuente: true, habitacionId: null },
+      orderBy: [{ fechaEntrada: 'asc' }, { folioReserva: 'asc' }],
+    });
+    const asignadas: string[] = [];
+    for (const p of pendientes) {
+      const candidatas = await this.prisma.habitacion.findMany({
+        where: { tipo: p.tipoHabitacion as any, estado: { not: 'BLOQUEADA' } },
+        orderBy: { noHabitacion: 'asc' },
+      });
+      for (const h of candidatas) {
+        const cruce = { fechaEntrada: { lt: p.fechaSalida }, fechaSalida: { gt: p.fechaEntrada } };
+        const [propias, externas] = await Promise.all([
+          this.prisma.reservacion.count({ where: { habitacionId: h.id, estado: { in: vigentes }, ...cruce } }),
+          this.prisma.reservaExterna.count({ where: { habitacionId: h.id, vigente: true, enFuente: true, id: { not: p.id }, ...cruce } }),
+        ]);
+        if (propias === 0 && externas === 0) {
+          await this.prisma.reservaExterna.update({ where: { id: p.id }, data: { habitacionId: h.id } });
+          asignadas.push(`${p.folioReserva}→${h.noHabitacion}`);
+          break;
+        }
       }
-      for (const [tipo, n] of Object.entries(porTipo)) demanda[tipo] = Math.max(demanda[tipo] || 0, n);
     }
-    for (const r of vigentes) (folios[r.tipoHabitacion] ||= []).push(r.folioReserva);
-    return { consulta, demanda, folios };
+    return asignadas;
+  }
+
+  /** Reservaciones de Gestión de Reservas ya guardadas, con la habitación asignada (para pantallas). */
+  async listarConHabitacion() {
+    const consulta = await this.consultar();
+    const filas = await this.prisma.reservaExterna.findMany({
+      where: { enFuente: true },
+      include: { habitacion: { select: { noHabitacion: true } } },
+      orderBy: { fechaEntrada: 'asc' },
+    });
+    const f = (d: Date) => d.toISOString().slice(0, 10);
+    return {
+      fuente: consulta.fuente,
+      disponible: consulta.disponible,
+      origen: consulta.origen,
+      consultadoEn: consulta.consultadoEn,
+      error: consulta.error,
+      reservaciones: filas.map((x) => ({
+        folioReserva: x.folioReserva,
+        huesped: x.huesped,
+        fechaEntrada: f(x.fechaEntrada),
+        fechaSalida: f(x.fechaSalida),
+        tipoHabitacion: x.tipoHabitacion,
+        noHabitacion: x.habitacion?.noHabitacion ?? null,
+        numeroPersonas: x.numeroPersonas,
+        estatus: x.estatus,
+        vigente: x.vigente,
+      })),
+    };
   }
 }

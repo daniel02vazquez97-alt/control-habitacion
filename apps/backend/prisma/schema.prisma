@@ -98,6 +98,7 @@ model Habitacion {
   reparaciones  Reparacion[]
   reportes      ReporteEstado[]
   reservaciones Reservacion[]
+  reservasExternas ReservaExterna[]
 
   @@index([estado])
   @@index([piso])
@@ -279,6 +280,9 @@ model ReservaExterna {
   fechaEntrada          DateTime @db.Date
   fechaSalida           DateTime @db.Date
   tipoHabitacion        String
+  // Habitación que Hospedaje le asignó (Reservas solo indica el tipo); se ajusta a la real en el check-in
+  habitacionId          String?
+  habitacion            Habitacion? @relation(fields: [habitacionId], references: [id], onDelete: SetNull)
   numeroPersonas        Int?
   estatus               String
   vigente               Boolean  @default(true)
@@ -289,6 +293,7 @@ model ReservaExterna {
 
   @@index([fechaEntrada, fechaSalida])
   @@index([tipoHabitacion])
+  @@index([habitacionId])
 }
 
 // Trazabilidad de la API 15 (DispHabitaciones): cada consulta con lo que se informó de cada habitación.

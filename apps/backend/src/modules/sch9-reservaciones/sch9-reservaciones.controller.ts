@@ -45,10 +45,10 @@ export class Sch9ReservacionesController {
 
   @Get('externas')
   @ApiOperation({
-    summary: 'Reservaciones publicadas por la API de Gestión de Reservas (por tipo de habitación); sin teléfono ni correo',
+    summary: 'Reservaciones de la API de Gestión de Reservas con la habitación que Hospedaje les asignó; sin teléfono ni correo',
   })
   async externas() {
-    return this.reservasExternas.consultar();
+    return this.reservasExternas.listarConHabitacion();
   }
 
   @Get(':folioReserva')

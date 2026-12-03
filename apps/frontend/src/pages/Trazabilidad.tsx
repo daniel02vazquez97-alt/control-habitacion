@@ -98,13 +98,13 @@ const PorHabitacion: React.FC = () => {
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1 text-xs text-slate-600">
               <span className="text-[11px] uppercase font-semibold text-slate-500">Reservaciones esa noche</span>
-              {data.reservacionesQueCubren.length === 0 && data.reservasExternasDelTipo.length === 0 && <p>Ninguna.</p>}
+              {data.reservacionesQueCubren.length === 0 && data.reservasExternas.length === 0 && <p>Ninguna.</p>}
               {data.reservacionesQueCubren.map((r: any) => (
                 <p key={r.folioReserva}><strong>{r.folioReserva}</strong> · esta habitación · {r.estado}</p>
               ))}
-              {data.reservasExternasDelTipo.map((r: any) => (
+              {data.reservasExternas.map((r: any) => (
                 <p key={r.folioReserva} className={r.vigente ? '' : 'line-through opacity-60'}>
-                  <strong>{r.folioReserva}</strong> · Gestión de Reservas ({data.habitacion.tipo}) · {r.estatus}
+                  <strong>{r.folioReserva}</strong> · Gestión de Reservas · {r.fechaEntrada} → {r.fechaSalida} · {r.estatus}
                 </p>
               ))}
             </div>
