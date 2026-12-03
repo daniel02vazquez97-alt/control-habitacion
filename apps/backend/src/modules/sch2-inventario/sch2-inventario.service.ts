@@ -6,7 +6,7 @@ import {
   Logger,
   Optional,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import {
   EstadoHabitacion,
   OrigenBitacora,
@@ -43,6 +43,18 @@ export interface EventoEstadoCambiado {
   usuarioId?: string | null;
   nota?: string | null;
   fechaHora: Date;
+}
+
+/** Movimiento que cambia la disponibilidad de una habitación (ver registrarMovimiento). */
+export interface MovimientoDisponibilidad {
+  evento: 'RESERVACION' | 'CANCELACION' | 'CHECKIN' | 'CHECKOUT';
+  origen: string;
+  folioReserva?: string;
+  habitacionId?: string;
+  noHabitacion?: string;
+  estadoHabitacion: 'OCUPADA' | 'DISPONIBLE';
+  fechaEntrada: string;
+  fechaSalida?: string;
 }
 
 @Injectable()
@@ -147,7 +159,7 @@ export class Sch2InventarioService {
     fechaSalida?: string;
     fecha?: string;
     noHabitacion?: string;
-  }) {
+  }, opciones: { sincronizar?: boolean } = {}) {
     let { fechaEntrada, fechaSalida } = f;
     const { estatus, tipo, fecha, noHabitacion } = f;
     // ?fecha=AAAA-MM-DD equivale a la noche de ese día: entrada = fecha, salida = fecha + 1
@@ -177,7 +189,7 @@ export class Sch2InventarioService {
     }
     // Con fechas: primero se sincronizan las reservaciones de Gestión de Reservas (y se les asigna habitación).
     let externas: any;
-    if (porFechas && this.reservasExternas) {
+    if (porFechas && this.reservasExternas && opciones.sincronizar !== false) {
       const consulta = await this.reservasExternas.consultar();
       externas = { fuente: 'Gestión de Reservas', disponible: consulta.disponible, consultadoEn: consulta.consultadoEn };
     }
@@ -267,6 +279,44 @@ export class Sch2InventarioService {
     };
   }
 
+  /**
+   * Registra en RegistroDisponibilidad un movimiento (reservación, cancelación, check-in o check-out) con el
+   * conteo de habitaciones disponibles, ocupadas y bloqueadas en esas fechas justo después del movimiento.
+   * Lo disparan los servicios con el evento 'disponibilidad.movimiento'. Un error aquí no afecta la operación.
+   */
+  @OnEvent('disponibilidad.movimiento', { async: true })
+  async registrarMovimiento(m: MovimientoDisponibilidad) {
+    try {
+      const entrada = m.fechaEntrada.slice(0, 10);
+      let salida = (m.fechaSalida || '').slice(0, 10);
+      if (!salida || salida <= entrada) salida = new Date(+aFechaUTC(entrada) + 86400000).toISOString().slice(0, 10);
+      const ev = await this.evaluarDisponibilidad({ fechaEntrada: entrada, fechaSalida: salida }, { sincronizar: false });
+      const contar = (e: string) => ev.evaluadas.filter((x) => x.estatus === e).length;
+      let habitacionId = m.habitacionId ?? null;
+      if (!habitacionId && m.noHabitacion) {
+        habitacionId = (await this.prisma.habitacion.findUnique({ where: { noHabitacion: m.noHabitacion } }))?.id ?? null;
+      }
+      await this.prisma.registroDisponibilidad.create({
+        data: {
+          evento: m.evento,
+          origen: m.origen,
+          folioReserva: m.folioReserva ?? null,
+          habitacionId,
+          noHabitacion: m.noHabitacion ?? null,
+          estadoHabitacion: m.estadoHabitacion,
+          fechaEntrada: aFechaUTC(entrada),
+          fechaSalida: aFechaUTC(salida),
+          disponibles: contar('DISPONIBLE'),
+          ocupadas: contar('OCUPADA'),
+          bloqueadas: contar('BLOQUEADA'),
+          total: ev.evaluadas.length,
+        },
+      });
+    } catch (e: any) {
+      this.logger.error(`No se pudo registrar el movimiento de disponibilidad: ${e?.message}`);
+    }
+  }
+
   /** Guarda en ConsultaDisponibilidad quién consultó la API 15, con qué filtros y qué se informó. */
   async registrarConsulta(
     origen: { ip?: string; agente?: string },
@@ -347,6 +397,18 @@ export class Sch2InventarioService {
     } else {
       await this.finalizarEstanciasEnCurso(habitacion.id, dto.folioReserva);
     }
+    const hoyTxt = aFechaUTC(new Date().toISOString()).toISOString().slice(0, 10);
+    this.eventEmitter.emit('disponibilidad.movimiento', {
+      evento: checkIn ? 'CHECKIN' : 'CHECKOUT',
+      origen: 'Recepción (API 14)',
+      folioReserva: dto.folioReserva,
+      habitacionId: habitacion.id,
+      noHabitacion,
+      estadoHabitacion: checkIn ? 'OCUPADA' : 'DISPONIBLE',
+      // Check-in: la estancia completa. Check-out: la habitación vuelve a venderse desde hoy.
+      fechaEntrada: checkIn ? dto.fechaEntrada : hoyTxt,
+      fechaSalida: checkIn ? dto.fechaSalida : undefined,
+    } as MovimientoDisponibilidad);
     const msg = await this.prisma.mensajeIntegracion.create({
       data: {
         idMensaje,

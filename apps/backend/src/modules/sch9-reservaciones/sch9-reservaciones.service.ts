@@ -8,7 +8,8 @@ import {
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Sch2InventarioService } from '../sch2-inventario/sch2-inventario.service';
+import { Sch2InventarioService, MovimientoDisponibilidad } from '../sch2-inventario/sch2-inventario.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CrearReservacionDto } from './dto/crear-reservacion.dto';
 
 /** Reservaciones que ocupan la habitación (las canceladas y finalizadas ya no cuentan). */
@@ -30,7 +31,21 @@ export class Sch9ReservacionesService {
   constructor(
     private prisma: PrismaService,
     private inventarioService: Sch2InventarioService,
+    private eventEmitter: EventEmitter2,
   ) {}
+
+  private movimiento(r: any, evento: 'RESERVACION' | 'CANCELACION') {
+    this.eventEmitter.emit('disponibilidad.movimiento', {
+      evento,
+      origen: 'Reservas (API de Hospedaje)',
+      folioReserva: r.folioReserva,
+      habitacionId: r.habitacionId,
+      noHabitacion: r.habitacion?.noHabitacion,
+      estadoHabitacion: evento === 'RESERVACION' ? 'OCUPADA' : 'DISPONIBLE',
+      fechaEntrada: formato(r.fechaEntrada),
+      fechaSalida: formato(r.fechaSalida),
+    } as MovimientoDisponibilidad);
+  }
 
   private vista(r: any) {
     return {
@@ -130,6 +145,7 @@ export class Sch9ReservacionesService {
           intentos: 1,
         },
       });
+      this.movimiento(creada, 'RESERVACION');
       return this.vista(creada);
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -155,6 +171,7 @@ export class Sch9ReservacionesService {
       data: { estado: EstadoReservacion.CANCELADA },
       include: { habitacion: true },
     });
+    this.movimiento(actualizada, 'CANCELACION');
     return this.vista(actualizada);
   }
 

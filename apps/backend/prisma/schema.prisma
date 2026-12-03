@@ -315,3 +315,27 @@ model ConsultaDisponibilidad {
   @@index([fechaHora])
   @@index([fechaEntrada, fechaSalida])
 }
+
+// Registro de movimientos que cambian la disponibilidad: reservación, cancelación, check-in y check-out.
+// Cada renglón dice qué habitación cambió, cómo quedó (OCUPADA o DISPONIBLE) y el conteo de habitaciones
+// disponibles, ocupadas y bloqueadas en esas fechas justo después del movimiento (misma regla que la API 15).
+model RegistroDisponibilidad {
+  id               String   @id @default(uuid())
+  fechaHora        DateTime @default(now())
+  evento           String
+  origen           String
+  folioReserva     String?
+  habitacionId     String?
+  noHabitacion     String?
+  estadoHabitacion String
+  fechaEntrada     DateTime @db.Date
+  fechaSalida      DateTime @db.Date
+  disponibles      Int
+  ocupadas         Int
+  bloqueadas       Int
+  total            Int
+
+  @@index([fechaHora])
+  @@index([noHabitacion])
+  @@index([folioReserva])
+}

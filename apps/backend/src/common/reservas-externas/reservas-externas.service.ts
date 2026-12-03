@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DireccionMensaje, EstadoMensajeIntegracion, InterfaceIntegracion } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 
 /** Reservación tal como la publica Gestión de Reservas (Equipo 3). Se reserva por tipo de habitación, no por número. */
 export interface ReservaExterna {
@@ -43,7 +44,27 @@ export class ReservasExternasService {
   constructor(
     private config: ConfigService,
     private prisma: PrismaService,
+    private eventEmitter: EventEmitter2,
   ) {}
+
+  /** Avisa un movimiento de disponibilidad (lo registra Sch2InventarioService en RegistroDisponibilidad). */
+  private movimiento(
+    r: { folioReserva: string; fechaEntrada: Date; fechaSalida: Date },
+    hab: { id: string; noHabitacion: string },
+    evento: 'RESERVACION' | 'CANCELACION',
+  ) {
+    const f = (d: Date) => d.toISOString().slice(0, 10);
+    this.eventEmitter.emit('disponibilidad.movimiento', {
+      evento,
+      origen: 'Gestión de Reservas (API Equipo 3)',
+      folioReserva: r.folioReserva,
+      habitacionId: hab.id,
+      noHabitacion: hab.noHabitacion,
+      estadoHabitacion: evento === 'RESERVACION' ? 'OCUPADA' : 'DISPONIBLE',
+      fechaEntrada: f(r.fechaEntrada),
+      fechaSalida: f(r.fechaSalida),
+    });
+  }
 
   private get url() {
     return this.config.get<string>('RESERVAS_API_URL') || URL_POR_DEFECTO;
@@ -152,6 +173,11 @@ export class ReservasExternasService {
             where: { id: e.id },
             data: { ...datos, ultimaSincronizacion: ahora, ...(reasignar ? { habitacionId: null } : {}) },
           });
+          // Se canceló (o cambió de fechas) una reservación que ocupaba una habitación: queda libre.
+          if (e.habitacionId && e.vigente && e.enFuente && (!datos.vigente || reasignar)) {
+            const hab = await this.prisma.habitacion.findUnique({ where: { id: e.habitacionId } });
+            if (hab) this.movimiento(e, hab, 'CANCELACION');
+          }
           actualizadas.push(r.folioReserva);
         } else {
           sinCambios.push(r.folioReserva);
@@ -247,6 +273,7 @@ export class ReservasExternasService {
         if (propias === 0 && externas === 0) {
           await this.prisma.reservaExterna.update({ where: { id: p.id }, data: { habitacionId: h.id } });
           asignadas.push(`${p.folioReserva}→${h.noHabitacion}`);
+          this.movimiento(p, h, 'RESERVACION');
           break;
         }
       }
