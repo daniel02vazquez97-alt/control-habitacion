@@ -354,6 +354,8 @@ export class Sch2InventarioService {
         return {
           noHabitacion, tipoMovimiento: dto.tipoMovimiento, estadoNuevo: h.estado,
           estatus: obtenerEstadoExterno(h.estado as unknown as EstadoHabitacionInterno),
+          duplicado: true,
+          aviso: `Este idMensaje ya se había procesado el ${previo.fechaHora.toISOString()}; no se volvió a aplicar. Para un movimiento nuevo envía otro idMensaje o no lo envíes.`,
           acuse: { idMensaje, recibido: previo.fechaHora.toISOString() },
         };
       }

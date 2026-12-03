@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiHideProperty, ApiProperty } from '@nestjs/swagger';
 import { IsDateString, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export enum TipoMovimiento {
@@ -25,7 +25,9 @@ export class EdoHabitacionDto {
   @IsDateString()
   fechaSalida: string;
 
-  @ApiPropertyOptional({ example: 'c1f7b702-8d9e-4e44-b021-3965d1b7cf45', description: 'UUID v4 opcional para idempotencia; si se repite no se procesa otra vez' })
+  // Opcional y oculto en Swagger: si aparece en el ejemplo con un valor fijo, cada "Try it out" repite el
+  // mismo idMensaje y, por idempotencia, la llamada ya no cambia el estado. Se documenta en la guía de APIs.
+  @ApiHideProperty()
   @IsOptional()
   @IsUUID('4')
   idMensaje?: string;
