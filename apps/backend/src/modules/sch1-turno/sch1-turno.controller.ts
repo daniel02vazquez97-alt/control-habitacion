@@ -1,5 +1,6 @@
-import { Controller, Post, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
+import { Controller, Get, Post, Query, Res, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse, ApiQuery, ApiProduces } from '@nestjs/swagger';
+import { Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
 import { RolEmpleado } from '@prisma/client';
 import { Sch1TurnoService } from './sch1-turno.service';
@@ -21,5 +22,18 @@ export class Sch1TurnoController {
   @ApiResponse({ status: 200, description: 'Reporte inicial generado y enviado a Reservaciones' })
   async dispararManualmente(@CurrentUser() user: any) {
     return this.turnoService.ejecutarReporteInicialTurno(user?.id);
+  }
+
+  @Get('reporte-inicial/pdf')
+  @Roles(RolEmpleado.SUPERVISOR, RolEmpleado.GERENTE)
+  @ApiOperation({ summary: 'Descargar en PDF un reporte inicial de turno (sin folio: el más reciente)' })
+  @ApiQuery({ name: 'noReporte', required: false, example: 'FR08-03-2026-0001' })
+  @ApiProduces('application/pdf')
+  async descargarPdf(@Query('noReporte') noReporte: string | undefined, @Res() res: Response) {
+    const { buffer, nombreArchivo } = await this.turnoService.obtenerPdfReporteInicial(noReporte || undefined);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo}"`);
+    res.setHeader('Content-Length', buffer.length);
+    res.end(buffer);
   }
 }

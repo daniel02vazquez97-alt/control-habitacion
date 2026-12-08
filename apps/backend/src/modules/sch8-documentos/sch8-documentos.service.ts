@@ -30,6 +30,16 @@ export interface DatosInspeccionFR0802 {
   descripcionDanio?: string | null;
 }
 
+export interface DatosReporteInicial {
+  noReporte: string;
+  fecha: string;
+  hora: string;
+  turno: string;
+  supervisorNombre: string;
+  observaciones?: string | null;
+  habitaciones: Array<{ noHabitacion: string; tipo: string; estado: string }>;
+}
+
 @Injectable()
 export class Sch8DocumentosService {
   private readonly logger = new Logger(Sch8DocumentosService.name);
@@ -193,6 +203,100 @@ export class Sch8DocumentosService {
           y += 15;
           doc.fillColor('#DC2626').font('Helvetica-Bold').fontSize(10);
           doc.text(`ATENCIÓN: Daños registrados: ${datos.descripcionDanio || 'Avería física'}`, 50, y);
+        }
+
+        doc.end();
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  /**
+   * PDF del reporte inicial de turno con la lista de habitaciones.
+   * Se arma en memoria cada vez que se descarga (no depende del disco del contenedor).
+   */
+  async generarPdfReporteInicial(datos: DatosReporteInicial): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      try {
+        const doc = new PDFDocument({ margin: 40, size: 'LETTER' });
+        const buffers: Buffer[] = [];
+        doc.on('data', buffers.push.bind(buffers));
+        doc.on('end', () => resolve(Buffer.concat(buffers)));
+
+        const izq = 50;
+        const ancho = 512;
+
+        doc.rect(izq, 40, ancho, 52).fill('#27272A');
+        doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(14)
+          .text('HOTEL RESORT SIERRA MADRE · CONTROL DE HABITACIONES', izq, 52, { width: ancho, align: 'center' });
+        doc.fontSize(11).text('REPORTE INICIAL DE TURNO', izq, 71, { width: ancho, align: 'center' });
+
+        doc.fillColor('#000000').fontSize(10);
+        const dato = (etiqueta: string, valor: string, y: number) => {
+          doc.font('Helvetica-Bold').text(etiqueta, izq, y, { continued: true });
+          doc.font('Helvetica').text(valor);
+        };
+        dato('No. de reporte: ', datos.noReporte, 108);
+        dato('Fecha y hora: ', `${datos.fecha} ${datos.hora} (America/Hermosillo)`, 124);
+        dato('Turno: ', datos.turno, 140);
+        dato('Supervisor: ', datos.supervisorNombre, 156);
+
+        // Resumen por estado
+        const conteo = (e: string) => datos.habitaciones.filter((h) => h.estado === e).length;
+        const resumen = [
+          ['Total', datos.habitaciones.length],
+          ['Disponibles', conteo('DISPONIBLE')],
+          ['Ocupadas', conteo('OCUPADA')],
+          ['Bloqueadas', conteo('BLOQUEADA')],
+        ] as const;
+        const anchoCaja = ancho / resumen.length;
+        resumen.forEach(([etq, val], k) => {
+          const x = izq + k * anchoCaja;
+          doc.rect(x, 180, anchoCaja - 6, 40).stroke('#A1A1AA');
+          doc.font('Helvetica').fontSize(8).fillColor('#52525B').text(etq, x + 8, 186);
+          doc.font('Helvetica-Bold').fontSize(14).fillColor('#18181B').text(String(val), x + 8, 198);
+        });
+
+        // Tabla de habitaciones
+        const cols = [
+          { t: 'Habitación', x: izq + 8 },
+          { t: 'Tipo', x: izq + 150 },
+          { t: 'Estado para Reservaciones', x: izq + 300 },
+        ];
+        const encabezadoTabla = (y: number) => {
+          doc.rect(izq, y, ancho, 20).fill('#E4E4E7');
+          doc.fillColor('#18181B').font('Helvetica-Bold').fontSize(9);
+          cols.forEach((c) => doc.text(c.t, c.x, y + 6));
+          return y + 20;
+        };
+        let y = encabezadoTabla(236);
+        const ordenadas = [...datos.habitaciones].sort((a, b) =>
+          a.noHabitacion.localeCompare(b.noHabitacion, 'es', { numeric: true }),
+        );
+        doc.font('Helvetica').fontSize(9);
+        if (ordenadas.length === 0) {
+          doc.fillColor('#52525B').text('El reporte no tiene habitaciones registradas.', izq + 8, y + 6);
+          y += 20;
+        }
+        ordenadas.forEach((h, k) => {
+          if (y > 700) {
+            doc.addPage();
+            y = encabezadoTabla(50);
+            doc.font('Helvetica').fontSize(9);
+          }
+          if (k % 2 === 1) doc.rect(izq, y, ancho, 18).fill('#F4F4F5');
+          doc.fillColor('#18181B').font('Helvetica').text(h.noHabitacion, cols[0].x, y + 5);
+          doc.text(h.tipo, cols[1].x, y + 5);
+          const color = h.estado === 'DISPONIBLE' ? '#15803D' : h.estado === 'BLOQUEADA' ? '#B91C1C' : '#B45309';
+          doc.fillColor(color).font('Helvetica-Bold').text(h.estado, cols[2].x, y + 5);
+          y += 18;
+        });
+
+        if (datos.observaciones) {
+          if (y > 680) { doc.addPage(); y = 50; }
+          doc.fillColor('#000000').font('Helvetica-Bold').fontSize(9).text('Observaciones:', izq, y + 14);
+          doc.font('Helvetica').text(datos.observaciones, izq, y + 28, { width: ancho });
         }
 
         doc.end();

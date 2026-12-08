@@ -1,11 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
-import { TipoReporte, EstadoExterno } from '@prisma/client';
+import { TipoReporte, EstadoExterno, InterfaceIntegracion } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Sch2InventarioService } from '../sch2-inventario/sch2-inventario.service';
 import { Sch7ReportesService } from '../sch7-reportes/sch7-reportes.service';
 import { Sch3NotificacionesService } from '../sch3-notificaciones/sch3-notificaciones.service';
+import { Sch8DocumentosService } from '../sch8-documentos/sch8-documentos.service';
 import {
   EstadoHabitacionInterno,
   obtenerEstadoExterno,
@@ -21,6 +22,7 @@ export class Sch1TurnoService {
     private inventarioService: Sch2InventarioService,
     private reportesService: Sch7ReportesService,
     private notificacionesService: Sch3NotificacionesService,
+    private documentosService: Sch8DocumentosService,
   ) {}
 
   /**
@@ -87,5 +89,45 @@ export class Sch1TurnoService {
       mensajeSaliente,
       habitaciones: itemsHabitaciones,
     };
+  }
+
+  /**
+   * PDF de un reporte inicial de turno. Sin folio, entrega el más reciente.
+   * La lista de habitaciones sale del mensaje HOSP_RES_1 guardado al emitirlo,
+   * así el PDF muestra el estado de ese momento y no el actual.
+   */
+  async obtenerPdfReporteInicial(noReporte?: string) {
+    const reporte = await this.prisma.reporteEstado.findFirst({
+      where: { tipo: TipoReporte.INICIAL, ...(noReporte ? { noReporte } : {}) },
+      orderBy: { fechaHora: 'desc' },
+      include: { supervisor: { select: { nombre: true } } },
+    });
+    if (!reporte) {
+      throw new NotFoundException({
+        codigo: 'REPORTE_INICIAL_NO_ENCONTRADO',
+        mensaje: noReporte
+          ? `No existe el reporte inicial ${noReporte}.`
+          : 'Todavía no se ha emitido ningún reporte inicial de turno.',
+      });
+    }
+
+    const mensaje = await this.prisma.mensajeIntegracion.findFirst({
+      where: {
+        interface: InterfaceIntegracion.HOSP_RES_1,
+        payload: { path: ['noReporte'], equals: reporte.noReporte },
+      },
+    });
+    const payload = (mensaje?.payload ?? {}) as any;
+
+    const buffer = await this.documentosService.generarPdfReporteInicial({
+      noReporte: reporte.noReporte,
+      fecha: reporte.fechaHora.toLocaleDateString('es-MX', { timeZone: 'America/Hermosillo' }),
+      hora: reporte.fechaHora.toLocaleTimeString('es-MX', { timeZone: 'America/Hermosillo' }),
+      turno: payload.turno || 'Matutino 07:00 - 15:00',
+      supervisorNombre: reporte.supervisor?.nombre || 'Supervisor de guardia',
+      observaciones: reporte.observaciones,
+      habitaciones: Array.isArray(payload.habitaciones) ? payload.habitaciones : [],
+    });
+    return { buffer, nombreArchivo: `ReporteInicial_${reporte.noReporte}.pdf` };
   }
 }

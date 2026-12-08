@@ -11,6 +11,7 @@ import {
   Wrench,
   Clock,
   UserPlus,
+  Download,
 } from 'lucide-react';
 import {
   apiObtenerHabitaciones,
@@ -22,6 +23,7 @@ import {
   apiRegistrarInspeccion,
   apiLiberarHabitacion,
   apiDispararReporteInicialManual,
+  apiDescargarReporteInicialPdf,
 } from '../api/servicios';
 import { InstruccionFR0801 } from '../components/instruccion-fr0801/InstruccionFR0801';
 import { BadgeEstado } from '../components/common/BadgeEstado';
@@ -42,6 +44,21 @@ export const SupervisorPanel: React.FC = () => {
   const [auxiliarId, setAuxiliarId] = useState('');
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [errorAsignacion, setErrorAsignacion] = useState<string | null>(null);
+  const [ultimoReporteInicial, setUltimoReporteInicial] = useState<string | null>(null);
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
+  const [errorPdf, setErrorPdf] = useState<string | null>(null);
+
+  const descargarReporteInicial = async () => {
+    setErrorPdf(null);
+    setDescargandoPdf(true);
+    try {
+      await apiDescargarReporteInicialPdf(ultimoReporteInicial ?? undefined);
+    } catch (e: any) {
+      setErrorPdf(e?.message || 'No se pudo descargar el reporte inicial.');
+    } finally {
+      setDescargandoPdf(false);
+    }
+  };
 
   // Estados para formulario de inspección FR08-02
   const [habitacionInspeccionar, setHabitacionInspeccionar] = useState<any | null>(null);
@@ -153,6 +170,7 @@ export const SupervisorPanel: React.FC = () => {
   const mutacionReporteInicial = useMutation({
     mutationFn: apiDispararReporteInicialManual,
     onSuccess: (data: any) => {
+      setUltimoReporteInicial(data.reporte.noReporte);
       setMensajeExito(
         `Reporte Inicial ${data.reporte.noReporte} emitido y enviado a Reservaciones (${data.habitaciones.length} habitaciones).`,
       );
@@ -529,6 +547,25 @@ export const SupervisorPanel: React.FC = () => {
             <Send className="w-4 h-4" />
             {mutacionReporteInicial.isPending ? 'Generando y enviando...' : 'Generar y Enviar Reporte Inicial Ahora'}
           </button>
+
+          <div className="pt-4 border-t border-slate-200 space-y-2">
+            <button
+              onClick={descargarReporteInicial}
+              disabled={descargandoPdf}
+              className="px-6 py-3 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold text-sm rounded-xl transition flex items-center gap-2 disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" />
+              {descargandoPdf
+                ? 'Descargando...'
+                : ultimoReporteInicial
+                  ? `Descargar PDF ${ultimoReporteInicial}`
+                  : 'Descargar último reporte inicial (PDF)'}
+            </button>
+            <p className="text-xs text-slate-500">
+              Incluye folio, fecha, supervisor, resumen por estado y la lista de habitaciones con el estado que tenían al emitirse.
+            </p>
+            {errorPdf && <p className="text-xs font-semibold text-red-600">{errorPdf}</p>}
+          </div>
         </div>
       )}
 

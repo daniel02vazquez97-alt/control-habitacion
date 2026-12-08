@@ -185,6 +185,35 @@ export async function apiDispararReporteInicialManual() {
   });
 }
 
+/** Descarga el PDF del reporte inicial indicado (o el más reciente). */
+export async function apiDescargarReporteInicialPdf(noReporte?: string) {
+  const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
+  const query = noReporte ? `?noReporte=${encodeURIComponent(noReporte)}` : '';
+  const res = await fetch(`${baseUrl}/turno/reporte-inicial/pdf${query}`, {
+    headers: { Authorization: `Bearer ${localStorage.getItem('token') ?? ''}` },
+  });
+  if (!res.ok) {
+    let mensaje = res.status === 401
+      ? 'Tu sesión expiró. Vuelve a iniciar sesión.'
+      : 'No se pudo descargar el reporte inicial.';
+    try {
+      mensaje = (await res.json()).mensaje || mensaje;
+    } catch {
+      /* respuesta sin JSON */
+    }
+    throw new Error(mensaje);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ReporteInicial_${noReporte ?? 'ultimo'}.pdf`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 // ---------------------------------------------
 // SCH-3: Integraciones y Simulador Recepción
 // ---------------------------------------------
