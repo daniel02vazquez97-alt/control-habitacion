@@ -106,6 +106,7 @@ export class Sch9ReservacionesService {
             habitacionId: habitacion.id,
             vigente: true,
             enFuente: true,
+            checkOutEn: null,
             fechaEntrada: { lt: salida },
             fechaSalida: { gt: entrada },
           },

@@ -207,7 +207,7 @@ export class Sch2InventarioService {
               select: { folioReserva: true },
             },
             reservasExternas: {
-              where: { vigente: true, enFuente: true, fechaEntrada: { lt: salida }, fechaSalida: { gt: entrada } },
+              where: { vigente: true, enFuente: true, checkOutEn: null, fechaEntrada: { lt: salida }, fechaSalida: { gt: entrada } },
               select: { folioReserva: true },
             },
           }
@@ -394,7 +394,7 @@ export class Sch2InventarioService {
       // Si el folio es de Gestión de Reservas, la reservación queda en la habitación real del check-in.
       await this.prisma.reservaExterna.updateMany({
         where: { folioReserva: dto.folioReserva },
-        data: { habitacionId: habitacion.id },
+        data: { habitacionId: habitacion.id, checkInEn: new Date(), checkOutEn: null },
       });
     } else {
       await this.finalizarEstanciasEnCurso(habitacion.id, dto.folioReserva);
@@ -447,7 +447,19 @@ export class Sch2InventarioService {
       },
       data: { estado: EstadoReservacion.FINALIZADA },
     });
-    return r.count;
+    // Reservaciones de Gestión de Reservas alojadas en esta habitación (o con ese folio): se cierra la estancia
+    // para que la habitación vuelva a estar disponible aunque Reservas la siga publicando como GARANTIZADA.
+    const e = await this.prisma.reservaExterna.updateMany({
+      where: {
+        checkOutEn: null,
+        OR: [
+          { habitacionId, checkInEn: { not: null } },
+          ...(folioReserva ? [{ folioReserva }] : []),
+        ],
+      },
+      data: { checkOutEn: new Date() },
+    });
+    return r.count + e.count;
   }
 
   async consultarPorNumero(noHabitacion: string): Promise<Habitacion> {

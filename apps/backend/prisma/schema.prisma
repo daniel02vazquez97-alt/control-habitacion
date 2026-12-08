@@ -287,6 +287,10 @@ model ReservaExterna {
   estatus               String
   vigente               Boolean  @default(true)
   enFuente              Boolean  @default(true)
+  // Estancia registrada por Recepción (API 14). Con checkOutEn la reservación ya no ocupa la habitación,
+  // aunque Gestión de Reservas la siga publicando como GARANTIZADA.
+  checkInEn             DateTime?
+  checkOutEn            DateTime?
   primeraSincronizacion DateTime @default(now())
   ultimaSincronizacion  DateTime @default(now())
   actualizadaEn         DateTime @updatedAt

@@ -31,7 +31,8 @@ const URL_POR_DEFECTO = 'https://reservas-smr.kodicx.dev/api/reservaciones';
 const CACHE_MS = 60_000;
 const TIMEOUT_MS = 6_000;
 /** Estatus que ya no ocupan habitación. */
-const NO_VIGENTES = /CANCEL|NO_SHOW|NOSHOW|RECHAZ|EXPIR/i;
+// PENDIENTE (de pago) tampoco ocupa: la habitación se resta hasta que la reservación queda GARANTIZADA.
+const NO_VIGENTES = /CANCEL|NO_SHOW|NOSHOW|RECHAZ|EXPIR|PENDIENTE/i;
 
 const soloFecha = (v: unknown) => (typeof v === 'string' ? v.slice(0, 10) : '');
 
@@ -174,7 +175,7 @@ export class ReservasExternasService {
             data: { ...datos, ultimaSincronizacion: ahora, ...(reasignar ? { habitacionId: null } : {}) },
           });
           // Se canceló (o cambió de fechas) una reservación que ocupaba una habitación: queda libre.
-          if (e.habitacionId && e.vigente && e.enFuente && (!datos.vigente || reasignar)) {
+          if (e.habitacionId && e.vigente && e.enFuente && !e.checkOutEn && (!datos.vigente || reasignar)) {
             const hab = await this.prisma.habitacion.findUnique({ where: { id: e.habitacionId } });
             if (hab) this.movimiento(e, hab, 'CANCELACION');
           }
@@ -255,7 +256,7 @@ export class ReservasExternasService {
   async asignarHabitaciones(): Promise<string[]> {
     const vigentes = ['CONFIRMADA', 'EN_CURSO'] as any;
     const pendientes = await this.prisma.reservaExterna.findMany({
-      where: { vigente: true, enFuente: true, habitacionId: null },
+      where: { vigente: true, enFuente: true, checkOutEn: null, habitacionId: null },
       orderBy: [{ fechaEntrada: 'asc' }, { folioReserva: 'asc' }],
     });
     const asignadas: string[] = [];
@@ -268,7 +269,7 @@ export class ReservasExternasService {
         const cruce = { fechaEntrada: { lt: p.fechaSalida }, fechaSalida: { gt: p.fechaEntrada } };
         const [propias, externas] = await Promise.all([
           this.prisma.reservacion.count({ where: { habitacionId: h.id, estado: { in: vigentes }, ...cruce } }),
-          this.prisma.reservaExterna.count({ where: { habitacionId: h.id, vigente: true, enFuente: true, id: { not: p.id }, ...cruce } }),
+          this.prisma.reservaExterna.count({ where: { habitacionId: h.id, vigente: true, enFuente: true, checkOutEn: null, id: { not: p.id }, ...cruce } }),
         ]);
         if (propias === 0 && externas === 0) {
           await this.prisma.reservaExterna.update({ where: { id: p.id }, data: { habitacionId: h.id } });
@@ -304,8 +305,9 @@ export class ReservasExternasService {
         tipoHabitacion: x.tipoHabitacion,
         noHabitacion: x.habitacion?.noHabitacion ?? null,
         numeroPersonas: x.numeroPersonas,
-        estatus: x.estatus,
-        vigente: x.vigente,
+        estatus: x.checkOutEn ? `${x.estatus} · CHECK-OUT` : x.checkInEn ? `${x.estatus} · CHECK-IN` : x.estatus,
+        // Ocupa habitación solo mientras está vigente y no se ha hecho el check-out
+        vigente: x.vigente && !x.checkOutEn,
       })),
     };
   }
