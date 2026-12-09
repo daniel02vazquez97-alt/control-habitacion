@@ -43,6 +43,12 @@ const PASOS = [
   { n: 5, quien: 'Hospedaje', texto: 'Limpieza e inspección: vuelve a estar disponible' },
 ];
 
+const ETIQUETA_ESTATUS: Record<string, string> = {
+  DISPONIBLE: 'disponibles',
+  OCUPADA: 'ocupadas',
+  BLOQUEADA: 'bloqueadas',
+};
+
 export const ReservacionesPanel: React.FC = () => {
   const qc = useQueryClient();
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -60,14 +66,15 @@ export const ReservacionesPanel: React.FC = () => {
   const [entrada, setEntrada] = useState(dia(1));
   const [salida, setSalida] = useState(dia(3));
   const [tipo, setTipo] = useState('');
-  const [busqueda, setBusqueda] = useState<{ fechaEntrada: string; fechaSalida: string; tipo: string } | null>(null);
+  const [estatus, setEstatus] = useState('DISPONIBLE');
+  const [busqueda, setBusqueda] = useState<{ fechaEntrada: string; fechaSalida: string; tipo: string; estatus: string } | null>(null);
   const [habitacionElegida, setHabitacionElegida] = useState('');
   const [huesped, setHuesped] = useState('Huésped de prueba');
   const [personas, setPersonas] = useState(2);
 
   const { data: disponibilidad, isFetching: buscando, error: errorBusqueda } = useQuery({
     queryKey: ['disponibilidadSim', busqueda],
-    queryFn: () => apiSimDisponibilidad({ ...busqueda!, estatus: 'DISPONIBLE' }),
+    queryFn: () => apiSimDisponibilidad(busqueda!),
     enabled: !!busqueda,
   });
 
@@ -207,9 +214,9 @@ export const ReservacionesPanel: React.FC = () => {
           onSubmit={(e) => {
             e.preventDefault();
             setHabitacionElegida('');
-            setBusqueda({ fechaEntrada: entrada, fechaSalida: salida, tipo });
+            setBusqueda({ fechaEntrada: entrada, fechaSalida: salida, tipo, estatus });
           }}
-          className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end"
+          className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end"
         >
           <label className="text-[11px] font-semibold text-slate-300">
             Entrada
@@ -231,10 +238,20 @@ export const ReservacionesPanel: React.FC = () => {
               <option value="SUITE">Suite</option>
             </select>
           </label>
+          <label className="text-[11px] font-semibold text-slate-300">
+            Estatus
+            <select value={estatus} onChange={(e) => setEstatus(e.target.value)}
+              className="mt-1 w-full p-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs">
+              <option value="DISPONIBLE">Disponibles</option>
+              <option value="OCUPADA">Ocupadas</option>
+              <option value="BLOQUEADA">Bloqueadas</option>
+              <option value="">Todas</option>
+            </select>
+          </label>
           <button type="submit" disabled={salida <= entrada}
             className="py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 disabled:opacity-50">
             <Search className="w-4 h-4" />
-            1. Consultar disponibles (API 15)
+            1. Consultar habitaciones (API 15)
           </button>
         </form>
 
@@ -242,33 +259,59 @@ export const ReservacionesPanel: React.FC = () => {
           <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
             <p className="text-[11px] font-mono text-violet-200 break-all">
               GET /habitaciones/disponibles?fechaEntrada={busqueda.fechaEntrada}&fechaSalida={busqueda.fechaSalida}
-              {busqueda.tipo && `&tipo=${busqueda.tipo}`}&estatus=DISPONIBLE
+              {busqueda.tipo && `&tipo=${busqueda.tipo}`}
+              {busqueda.estatus && `&estatus=${busqueda.estatus}`}
             </p>
             {buscando ? (
               <p className="text-xs text-slate-300">Consultando…</p>
             ) : errorBusqueda ? (
               <p className="text-xs text-red-300">Error: {(errorBusqueda as Error).message}</p>
             ) : (disponibilidad?.habitaciones ?? []).length === 0 ? (
-              <p className="text-xs text-amber-300">No hay habitaciones disponibles para esas fechas.</p>
+              <p className="text-xs text-amber-300">
+                No hay habitaciones {ETIQUETA_ESTATUS[busqueda.estatus] ?? ''} para esas fechas.
+              </p>
             ) : (
               <>
                 <p className="text-xs text-slate-300">
-                  {disponibilidad.habitaciones.length} habitaciones disponibles. Elige una para reservar:
+                  {disponibilidad.habitaciones.length} habitaciones {ETIQUETA_ESTATUS[busqueda.estatus] ?? 'en total'}
+                  {!busqueda.estatus &&
+                    ` (${(['DISPONIBLE', 'OCUPADA', 'BLOQUEADA'] as const)
+                      .map((e) => `${disponibilidad.habitaciones.filter((h: any) => h.estatus === e).length} ${ETIQUETA_ESTATUS[e]}`)
+                      .join(', ')})`}
+                  . Solo las disponibles se pueden reservar.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {disponibilidad.habitaciones.map((h: any) => (
-                    <button key={h.noHabitacion} type="button" onClick={() => setHabitacionElegida(h.noHabitacion)}
-                      className={`px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                        habitacionElegida === h.noHabitacion
-                          ? 'bg-violet-500 border-violet-300 text-white'
-                          : 'bg-slate-800 border-slate-700 text-slate-200 hover:border-violet-400'
-                      }`}>
-                      {h.noHabitacion}
-                      <span className="block text-[10px] font-normal text-slate-300">
-                        {h.tipoHabitacion} · {h.capacidadPersonas} pers.
-                      </span>
-                    </button>
-                  ))}
+                  {disponibilidad.habitaciones.map((h: any) =>
+                    h.estatus === 'DISPONIBLE' ? (
+                      <button key={h.noHabitacion} type="button" onClick={() => setHabitacionElegida(h.noHabitacion)}
+                        className={`px-3 py-2 rounded-lg border text-xs font-bold transition ${
+                          habitacionElegida === h.noHabitacion
+                            ? 'bg-violet-500 border-violet-300 text-white'
+                            : 'bg-slate-800 border-emerald-700 text-slate-200 hover:border-violet-400'
+                        }`}>
+                        {h.noHabitacion}
+                        <span className="block text-[10px] font-normal text-slate-300">
+                          {h.tipoHabitacion} · {h.capacidadPersonas} pers.
+                        </span>
+                        <span className="block text-[10px] font-semibold text-emerald-300">Disponible</span>
+                      </button>
+                    ) : (
+                      <div key={h.noHabitacion}
+                        title={[h.motivo, ...(h.folios ?? [])].filter(Boolean).join(' · ')}
+                        className={`px-3 py-2 rounded-lg border text-xs font-bold cursor-not-allowed bg-slate-900 ${
+                          h.estatus === 'BLOQUEADA' ? 'border-red-700 text-red-200' : 'border-amber-700 text-amber-200'
+                        }`}>
+                        {h.noHabitacion}
+                        <span className="block text-[10px] font-normal text-slate-300">
+                          {h.tipoHabitacion} · {h.capacidadPersonas} pers.
+                        </span>
+                        <span className="block text-[10px] font-semibold">
+                          {h.estatus === 'BLOQUEADA' ? 'Bloqueada' : 'Ocupada'}
+                          {h.folios?.length ? ` · ${h.folios.join(', ')}` : ''}
+                        </span>
+                      </div>
+                    ),
+                  )}
                 </div>
                 {habitacionElegida && (
                   <form onSubmit={(e) => { e.preventDefault(); crear.mutate(); }}
