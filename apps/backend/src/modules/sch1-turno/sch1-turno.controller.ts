@@ -27,7 +27,7 @@ export class Sch1TurnoController {
   @Get('reporte-inicial/pdf')
   @Roles(RolEmpleado.SUPERVISOR, RolEmpleado.GERENTE)
   @ApiOperation({ summary: 'Descargar en PDF un reporte inicial de turno (sin folio: el más reciente)' })
-  @ApiQuery({ name: 'noReporte', required: false, example: 'FR08-03-2026-0001' })
+  @ApiQuery({ name: 'noReporte', required: false, example: 'FR13-01-2026-00001' })
   @ApiProduces('application/pdf')
   async descargarPdf(@Query('noReporte') noReporte: string | undefined, @Res() res: Response) {
     const { buffer, nombreArchivo } = await this.turnoService.obtenerPdfReporteInicial(noReporte || undefined);

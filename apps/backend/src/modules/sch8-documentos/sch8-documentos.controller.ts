@@ -10,8 +10,8 @@ export class Sch8DocumentosController {
   private readonly storageDir = path.resolve(process.cwd(), 'generated-pdfs');
 
   @Get('pdf/:nombreArchivo')
-  @ApiOperation({ summary: 'Descargar o visualizar un PDF generado (FR08-03 o FR08-02)' })
-  @ApiParam({ name: 'nombreArchivo', example: 'FR08-03-2026-0001.pdf' })
+  @ApiOperation({ summary: 'Descargar o visualizar un PDF generado (FR08-02)' })
+  @ApiParam({ name: 'nombreArchivo', example: 'FR08-02-HAB-101-1765000000000.pdf' })
   descargarPdf(@Param('nombreArchivo') nombreArchivo: string, @Res() res: Response) {
     const cleanName = path.basename(nombreArchivo);
     const filePath = path.join(this.storageDir, cleanName);

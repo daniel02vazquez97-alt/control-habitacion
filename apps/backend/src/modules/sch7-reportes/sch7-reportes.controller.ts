@@ -1,10 +1,13 @@
 import {
   Controller,
   Get,
+  Param,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery, ApiParam, ApiProduces } from '@nestjs/swagger';
+import { Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
 import { EstadoExterno, RolEmpleado, TipoReporte } from '@prisma/client';
 import { Sch7ReportesService } from './sch7-reportes.service';
@@ -27,7 +30,7 @@ export class Sch7ReportesController {
 
   @Get('historial')
   @Roles(RolEmpleado.GERENTE, RolEmpleado.SUPERVISOR)
-  @ApiOperation({ summary: 'Consultar historial de reportes oficiales FR08-03 con filtros' })
+  @ApiOperation({ summary: 'Consultar historial de reportes oficiales FR13-01 con filtros' })
   @ApiQuery({ name: 'fechaInicio', required: false, type: String })
   @ApiQuery({ name: 'fechaFin', required: false, type: String })
   @ApiQuery({ name: 'estadoExterno', required: false, enum: EstadoExterno })
@@ -44,5 +47,18 @@ export class Sch7ReportesController {
       estadoExterno,
       tipo,
     });
+  }
+
+  @Get(':noReporte/pdf')
+  @Roles(RolEmpleado.GERENTE, RolEmpleado.SUPERVISOR)
+  @ApiOperation({ summary: 'Descargar el formato FR13-01 de un reporte en PDF' })
+  @ApiParam({ name: 'noReporte', example: 'FR13-01-2026-00001' })
+  @ApiProduces('application/pdf')
+  async descargarPdf(@Param('noReporte') noReporte: string, @Res() res: Response) {
+    const { buffer, nombreArchivo } = await this.reportesService.obtenerPdf(noReporte);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo}"`);
+    res.setHeader('Content-Length', buffer.length);
+    res.end(buffer);
   }
 }

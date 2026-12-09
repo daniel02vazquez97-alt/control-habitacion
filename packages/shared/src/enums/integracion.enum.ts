@@ -36,7 +36,7 @@ export enum OrigenBitacora {
 }
 
 /**
- * Tipo de reporte de estado FR08-03.
+ * Tipo de reporte de estado FR13-01.
  */
 export enum TipoReporteEstado {
   INICIAL = 'INICIAL',

@@ -562,7 +562,7 @@ export const SupervisorPanel: React.FC = () => {
                   : 'Descargar último reporte inicial (PDF)'}
             </button>
             <p className="text-xs text-slate-500">
-              Incluye folio, fecha, supervisor, resumen por estado y la lista de habitaciones con el estado que tenían al emitirse.
+              Formato FR13-01 con el anexo de la relación de habitaciones y el estado que tenían al emitirse el reporte.
             </p>
             {errorPdf && <p className="text-xs font-semibold text-red-600">{errorPdf}</p>}
           </div>

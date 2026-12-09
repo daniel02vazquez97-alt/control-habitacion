@@ -240,11 +240,11 @@ async function main() {
   }
   console.log(`✔ ${reservacionesDemo.length} reservaciones de demostración creadas.`);
 
-  // 5. Crear Reporte Inicial de demostración FR08-03
+  // 5. Crear Reporte Inicial de demostración FR13-01
   const anio = hoy.getFullYear();
   await prisma.reporteEstado.create({
     data: {
-      noReporte: `FR08-03-${anio}-0001`,
+      noReporte: `FR13-01-${anio}-00001`,
       anio,
       consecutivo: 1,
       tipo: TipoReporte.INICIAL,

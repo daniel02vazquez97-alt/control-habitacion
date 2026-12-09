@@ -3,15 +3,24 @@ import PDFDocument from 'pdfkit';
 import * as fs from 'fs';
 import * as path from 'path';
 
-export interface DatosReporteFR0803 {
-  noReporte: string;
-  noHabitacion?: string | null;
-  tipoHabitacion?: string | null;
+/** Datos para llenar el formato FR13-01 Reporte de estado de habitación. */
+export interface DatosFR1301 {
+  noFolio: string;
+  /** DD/MM/AAAA */
   fecha: string;
+  /** HH:MM:SS */
   hora: string;
-  estadoExterno: string;
-  supervisorNombre: string;
+  responsable: string;
+  tipoReporte: 'INICIAL' | 'CAMBIO';
+  /** Solo en CAMBIO. En INICIAL se imprime “TODAS” y “N/A”. */
+  noHabitacion?: string | null;
+  piso?: number | null;
+  tipoHabitacion?: string | null;
+  /** DISPONIBLE | OCUPADA | BLOQUEADA (solo en CAMBIO) */
+  estado?: string | null;
   observaciones?: string | null;
+  /** Relación de habitaciones del anexo (solo en INICIAL). */
+  anexo?: Array<{ noHabitacion: string; piso?: number | null; tipo: string; estado: string }>;
 }
 
 export interface DatosInspeccionFR0802 {
@@ -30,16 +39,6 @@ export interface DatosInspeccionFR0802 {
   descripcionDanio?: string | null;
 }
 
-export interface DatosReporteInicial {
-  noReporte: string;
-  fecha: string;
-  hora: string;
-  turno: string;
-  supervisorNombre: string;
-  observaciones?: string | null;
-  habitaciones: Array<{ noHabitacion: string; tipo: string; estado: string }>;
-}
-
 @Injectable()
 export class Sch8DocumentosService {
   private readonly logger = new Logger(Sch8DocumentosService.name);
@@ -49,97 +48,6 @@ export class Sch8DocumentosService {
     if (!fs.existsSync(this.storageDir)) {
       fs.mkdirSync(this.storageDir, { recursive: true });
     }
-  }
-
-  async generarPdfFR0803(datos: DatosReporteFR0803): Promise<{ buffer: Buffer; filePath: string }> {
-    return new Promise((resolve, reject) => {
-      try {
-        const doc = new PDFDocument({ margin: 40, size: 'A4' });
-        const buffers: Buffer[] = [];
-
-        doc.on('data', buffers.push.bind(buffers));
-        doc.on('end', () => {
-          const pdfBuffer = Buffer.concat(buffers);
-          const fileName = `${datos.noReporte}.pdf`;
-          const filePath = path.join(this.storageDir, fileName);
-          fs.writeFileSync(filePath, pdfBuffer);
-          this.logger.log(`PDF FR08-03 generado exitosamente: ${filePath}`);
-          resolve({ buffer: pdfBuffer, filePath });
-        });
-
-        // Encabezado institucional
-        doc.rect(40, 40, 515, 60).fillAndStroke('#1E3A8A', '#1E3A8A');
-        doc.fontSize(16).fillColor('#FFFFFF').text('RESORT & SPA - CONTROL DE HABITACIÓN', 50, 50, { align: 'center' });
-        doc.fontSize(12).text('FORMATO FR08-03: REPORTE DE ESTADO DE HABITACIÓN', 50, 72, { align: 'center' });
-
-        doc.moveDown(3);
-        doc.fillColor('#000000');
-
-        // Metadatos
-        doc.fontSize(10);
-        doc.font('Helvetica-Bold').text(`Número de Reporte: `, 50, 120, { continued: true });
-        doc.font('Helvetica').text(datos.noReporte);
-
-        doc.font('Helvetica-Bold').text(`Fecha de Emisión: `, 50, 138, { continued: true });
-        doc.font('Helvetica').text(`${datos.fecha} a las ${datos.hora} (America/Hermosillo)`);
-
-        doc.font('Helvetica-Bold').text(`Supervisor Responsable: `, 50, 156, { continued: true });
-        doc.font('Helvetica').text(datos.supervisorNombre);
-
-        // Tabla de Datos
-        doc.rect(50, 185, 495, 110).stroke('#CBD5E1');
-        doc.rect(50, 185, 495, 25).fill('#F1F5F9');
-
-        doc.fillColor('#0F172A').font('Helvetica-Bold').fontSize(11);
-        doc.text('Habitación', 60, 192);
-        doc.text('Tipo', 170, 192);
-        doc.text('Estado Externo (Reservaciones)', 300, 192);
-
-        doc.font('Helvetica').fontSize(11).fillColor('#000000');
-        doc.text(datos.noHabitacion || 'General (Turno)', 60, 220);
-        doc.text(datos.tipoHabitacion || 'N/A', 170, 220);
-
-        // Color badge del estado
-        const estadoColor =
-          datos.estadoExterno === 'DISPONIBLE'
-            ? '#16A34A'
-            : datos.estadoExterno === 'BLOQUEADA'
-            ? '#DC2626'
-            : '#D97706';
-
-        doc.fillColor(estadoColor).font('Helvetica-Bold').text(datos.estadoExterno, 300, 220);
-
-        // Observaciones
-        doc.fillColor('#000000').font('Helvetica-Bold').fontSize(10);
-        doc.text('Observaciones del Procedimiento:', 50, 320);
-        doc.font('Helvetica').fontSize(10);
-        doc.rect(50, 335, 495, 80).stroke('#E2E8F0');
-        doc.text(
-          datos.observaciones || 'Sin observaciones adicionales registradas durante este ciclo.',
-          60,
-          345,
-          { width: 475 },
-        );
-
-        // Zona de Firma
-        doc.rect(180, 480, 235, 1).stroke('#94A3B8');
-        doc.font('Helvetica-Bold').fontSize(10).text(datos.supervisorNombre, 180, 485, { align: 'center', width: 235 });
-        doc.font('Helvetica').fontSize(9).fillColor('#64748B').text('Firma Digital / Supervisor de Housekeeping', 180, 500, { align: 'center', width: 235 });
-
-        // Pie de página
-        doc.fontSize(8).fillColor('#94A3B8').text(
-          `Documento oficial del Sistema FR08 Control de Habitación. Generado el ${new Date().toISOString()}`,
-          50,
-          780,
-          { align: 'center', width: 495 },
-        );
-
-        doc.end();
-      } catch (err) {
-        this.logger.error('Error generando PDF FR08-03', err);
-        reject(err);
-      }
-    });
   }
 
   async generarPdfFR0802(datos: DatosInspeccionFR0802): Promise<{ buffer: Buffer; filePath: string }> {
@@ -213,90 +121,245 @@ export class Sch8DocumentosService {
   }
 
   /**
-   * PDF del reporte inicial de turno con la lista de habitaciones.
-   * Se arma en memoria cada vez que se descarga (no depende del disco del contenedor).
+   * Formato FR13-01 Reporte de estado de habitación (PROT-13).
+   * Página 1: el formato lleno. En el reporte inicial del turno se agregan
+   * las páginas del Anexo con la relación de habitaciones y su estado.
+   * Se arma en memoria cada vez que se descarga.
    */
-  async generarPdfReporteInicial(datos: DatosReporteInicial): Promise<Buffer> {
+  async generarPdfFR1301(datos: DatosFR1301): Promise<Buffer> {
+    const VERDE = '#1F3D33';
+    const CHAMPAN = '#8A6A3F';
+    const BORDE = '#E3CFAE';
+    const CREMA = '#FAF5EE';
+    const SECCION = '#F1E5D3';
+    const TEXTO = '#1F2933';
+    const NOMBRE = 'FR13-01 - Reporte de estado de habitación';
+    const X = 43;
+    const W = 526;
+    const inicial = datos.tipoReporte === 'INICIAL';
+
     return new Promise((resolve, reject) => {
       try {
-        const doc = new PDFDocument({ margin: 40, size: 'LETTER' });
+        const doc = new PDFDocument({ size: 'LETTER', margin: 0, bufferPages: true });
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));
         doc.on('end', () => resolve(Buffer.concat(buffers)));
 
-        const izq = 50;
-        const ancho = 512;
-
-        doc.rect(izq, 40, ancho, 52).fill('#27272A');
-        doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(14)
-          .text('HOTEL RESORT SIERRA MADRE · CONTROL DE HABITACIONES', izq, 52, { width: ancho, align: 'center' });
-        doc.fontSize(11).text('REPORTE INICIAL DE TURNO', izq, 71, { width: ancho, align: 'center' });
-
-        doc.fillColor('#000000').fontSize(10);
-        const dato = (etiqueta: string, valor: string, y: number) => {
-          doc.font('Helvetica-Bold').text(etiqueta, izq, y, { continued: true });
-          doc.font('Helvetica').text(valor);
+        const encabezado = (anexo: boolean) => {
+          doc.font('Helvetica-Bold').fontSize(9).fillColor(CHAMPAN)
+            .text(`${NOMBRE}${anexo ? ' · Anexo' : ''}`, X, 34, { lineBreak: false });
         };
-        dato('No. de reporte: ', datos.noReporte, 108);
-        dato('Fecha y hora: ', `${datos.fecha} ${datos.hora} (America/Hermosillo)`, 124);
-        dato('Turno: ', datos.turno, 140);
-        dato('Supervisor: ', datos.supervisorNombre, 156);
 
-        // Resumen por estado
-        const conteo = (e: string) => datos.habitaciones.filter((h) => h.estado === e).length;
-        const resumen = [
-          ['Total', datos.habitaciones.length],
-          ['Disponibles', conteo('DISPONIBLE')],
-          ['Ocupadas', conteo('OCUPADA')],
-          ['Bloqueadas', conteo('BLOQUEADA')],
-        ] as const;
-        const anchoCaja = ancho / resumen.length;
-        resumen.forEach(([etq, val], k) => {
-          const x = izq + k * anchoCaja;
-          doc.rect(x, 180, anchoCaja - 6, 40).stroke('#A1A1AA');
-          doc.font('Helvetica').fontSize(8).fillColor('#52525B').text(etq, x + 8, 186);
-          doc.font('Helvetica-Bold').fontSize(14).fillColor('#18181B').text(String(val), x + 8, 198);
-        });
-
-        // Tabla de habitaciones
-        const cols = [
-          { t: 'Habitación', x: izq + 8 },
-          { t: 'Tipo', x: izq + 150 },
-          { t: 'Estado para Reservaciones', x: izq + 300 },
-        ];
-        const encabezadoTabla = (y: number) => {
-          doc.rect(izq, y, ancho, 20).fill('#E4E4E7');
-          doc.fillColor('#18181B').font('Helvetica-Bold').fontSize(9);
-          cols.forEach((c) => doc.text(c.t, c.x, y + 6));
-          return y + 20;
-        };
-        let y = encabezadoTabla(236);
-        const ordenadas = [...datos.habitaciones].sort((a, b) =>
-          a.noHabitacion.localeCompare(b.noHabitacion, 'es', { numeric: true }),
-        );
-        doc.font('Helvetica').fontSize(9);
-        if (ordenadas.length === 0) {
-          doc.fillColor('#52525B').text('El reporte no tiene habitaciones registradas.', izq + 8, y + 6);
-          y += 20;
-        }
-        ordenadas.forEach((h, k) => {
-          if (y > 700) {
-            doc.addPage();
-            y = encabezadoTabla(50);
-            doc.font('Helvetica').fontSize(9);
+        const casilla = (x: number, y: number, etiqueta: string, marcada: boolean) => {
+          doc.lineWidth(0.7).rect(x, y + 1, 7.5, 7.5).stroke('#333333');
+          if (marcada) {
+            doc.lineWidth(1.3)
+              .moveTo(x + 1.5, y + 2.5).lineTo(x + 6, y + 7.5).stroke(VERDE)
+              .moveTo(x + 6, y + 2.5).lineTo(x + 1.5, y + 7.5).stroke(VERDE);
           }
-          if (k % 2 === 1) doc.rect(izq, y, ancho, 18).fill('#F4F4F5');
-          doc.fillColor('#18181B').font('Helvetica').text(h.noHabitacion, cols[0].x, y + 5);
-          doc.text(h.tipo, cols[1].x, y + 5);
-          const color = h.estado === 'DISPONIBLE' ? '#15803D' : h.estado === 'BLOQUEADA' ? '#B91C1C' : '#B45309';
-          doc.fillColor(color).font('Helvetica-Bold').text(h.estado, cols[2].x, y + 5);
-          y += 18;
-        });
+          doc.font(marcada ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(TEXTO)
+            .text(etiqueta, x + 11, y, { lineBreak: false });
+          return x + 11 + doc.widthOfString(etiqueta) + 14;
+        };
 
-        if (datos.observaciones) {
-          if (y > 680) { doc.addPage(); y = 50; }
-          doc.fillColor('#000000').font('Helvetica-Bold').fontSize(9).text('Observaciones:', izq, y + 14);
-          doc.font('Helvetica').text(datos.observaciones, izq, y + 28, { width: ancho });
+        // ---------------- Página 1: formato ----------------
+        encabezado(false);
+        let y = 72;
+        const H = 22;
+
+        // Encabezado del formato
+        doc.rect(X, y, W, 68).fill(CREMA);
+        doc.font('Helvetica-Bold').fontSize(15).fillColor(VERDE)
+          .text('SIERRA MADRE HOTEL RESORT - HOSPEDAJE', X, y + 12, { width: W, align: 'center' });
+        doc.font('Helvetica').fontSize(10).fillColor('#333333')
+          .text('REPORTE DE ESTADO DE HABITACIÓN', X, y + 31, { width: W, align: 'center' });
+        const cod = 'CÓDIGO: ';
+        doc.font('Helvetica-Bold').fontSize(9.5);
+        const anchoCod = doc.widthOfString(cod) + doc.widthOfString('FR13-01');
+        const xCod = X + (W - anchoCod) / 2;
+        doc.fillColor(TEXTO).text(cod, xCod, y + 49, { lineBreak: false });
+        doc.fillColor(CHAMPAN).text('FR13-01', xCod + doc.widthOfString(cod), y + 49, { lineBreak: false });
+        const yInicioCaja = y;
+        y += 68;
+
+        const seccion = (titulo: string) => {
+          doc.rect(X, y, W, H).fill(SECCION);
+          doc.lineWidth(0.8).moveTo(X, y).lineTo(X + W, y).stroke(BORDE);
+          doc.font('Helvetica-Bold').fontSize(9.5).fillColor(VERDE).text(titulo, X + 8, y + 7, { lineBreak: false });
+          y += H;
+        };
+        const linea = () => {
+          doc.lineWidth(0.8).moveTo(X, y).lineTo(X + W, y).stroke(BORDE);
+        };
+        const campo = (x: number, etiqueta: string, valor: string) => {
+          doc.font('Helvetica-Bold').fontSize(9.5).fillColor(TEXTO).text(etiqueta, x + 8, y + 7, { lineBreak: false });
+          doc.font('Helvetica').text(valor, x + 8 + doc.widthOfString(etiqueta) + 5, y + 7, { lineBreak: false });
+        };
+        const filaDoble = (e1: string, v1: string, e2: string, v2: string) => {
+          linea();
+          campo(X, e1, v1);
+          campo(X + W / 2, e2, v2);
+          doc.lineWidth(0.8).moveTo(X + W / 2, y).lineTo(X + W / 2, y + H).stroke(BORDE);
+          y += H;
+        };
+        const filaOpciones = (etiqueta: string, xOpciones: number, opciones: Array<[string, boolean]>) => {
+          linea();
+          doc.font('Helvetica-Bold').fontSize(9.5).fillColor(TEXTO).text(etiqueta, X + 8, y + 7, { lineBreak: false });
+          let x = X + xOpciones;
+          for (const [t, m] of opciones) x = casilla(x, y + 7, t, m);
+          y += H;
+        };
+
+        const tipoHab = (datos.tipoHabitacion || '').toUpperCase();
+        const estado = (datos.estado || '').toUpperCase();
+
+        seccion('DATOS DE CONTROL');
+        filaDoble('No. FOLIO:', datos.noFolio, 'FECHA:', datos.fecha);
+        filaDoble('RESPONSABLE:', datos.responsable, 'HORA:', datos.hora);
+        seccion('DATOS DE LA HABITACIÓN');
+        filaDoble(
+          'No. HABITACIÓN:', inicial ? 'TODAS' : datos.noHabitacion || '',
+          'PISO:', inicial ? 'N/A' : datos.piso != null ? String(datos.piso) : '',
+        );
+        filaOpciones('TIPO DE HABITACIÓN:', 132, [
+          ['Sencilla', !inicial && tipoHab === 'SENCILLA'],
+          ['Doble', !inicial && tipoHab === 'DOBLE'],
+          ['Suite', !inicial && tipoHab === 'SUITE'],
+        ]);
+        seccion('ESTADO REPORTADO');
+        filaOpciones('TIPO DE REPORTE:', 118, [
+          ['Reporte inicial del turno', inicial],
+          ['Cambio de estado', !inicial],
+        ]);
+        filaOpciones('ESTADO DE LA HABITACIÓN:', 160, [
+          ['Disponible', !inicial && estado === 'DISPONIBLE'],
+          ['Ocupada', !inicial && estado === 'OCUPADA'],
+          ['Bloqueada', !inicial && estado === 'BLOQUEADA'],
+        ]);
+        filaOpciones('MOTIVO DEL CAMBIO:', 132, [
+          ['Inspección aprobada', !inicial && estado === 'DISPONIBLE'],
+          ['Daño detectado', !inicial && estado === 'BLOQUEADA'],
+          ['Check-in realizado', !inicial && estado === 'OCUPADA'],
+          ['N/A', inicial],
+        ]);
+        seccion('OBSERVACIONES');
+        linea();
+        doc.font('Helvetica').fontSize(9.5).fillColor(TEXTO)
+          .text(datos.observaciones?.trim() || 'Sin observaciones', X + 8, y + 8, { width: W - 16, height: 76 });
+        y += 90;
+        doc.lineWidth(1).rect(X, yInicioCaja, W, y - yInicioCaja).stroke(BORDE);
+
+        // Firmas
+        const yFirma = y + 78;
+        const firmas: Array<[number, string, string]> = [
+          [X + 10, 'FIRMA DEL SUPERVISOR DE HOUSEKEEPING', datos.responsable],
+          [X + W / 2 + 10, 'FIRMA Y SELLO DEL GERENTE DE HOSPEDAJE', ''],
+        ];
+        for (const [fx, etq, nombre] of firmas) {
+          if (nombre) {
+            doc.font('Helvetica').fontSize(9).fillColor(TEXTO).text(nombre, fx, yFirma - 14, { width: 220, align: 'center' });
+          }
+          doc.lineWidth(0.8).moveTo(fx, yFirma).lineTo(fx + 220, yFirma).stroke('#333333');
+          doc.font('Helvetica').fontSize(8.5).fillColor(TEXTO).text(etq, fx, yFirma + 7, { width: 220, align: 'center' });
+        }
+
+        // ---------------- Anexo (solo reporte inicial) ----------------
+        if (inicial) {
+          const filas = [...(datos.anexo ?? [])].sort((a, b) =>
+            a.noHabitacion.localeCompare(b.noHabitacion, 'es', { numeric: true }),
+          );
+          const cols: Array<[string, number]> = [
+            ['No.', 42], ['No. habitación', 108], ['Piso', 65], ['Tipo', 106], ['Estado (Disponible / Ocupada / Bloqueada)', 205],
+          ];
+          const FILA = 17.5;
+          const POR_PAGINA = 30;
+          const paginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
+
+          for (let p = 0; p < paginas; p++) {
+            doc.addPage({ size: 'LETTER', margin: 0 });
+            encabezado(true);
+            y = 62;
+            if (p === 0) {
+              doc.font('Helvetica-Bold').fontSize(13).fillColor(VERDE)
+                .text('Anexo · Relación de habitaciones del reporte inicial del turno', X, y);
+              y += 22;
+              doc.font('Helvetica').fontSize(8.8).fillColor(TEXTO).text(
+                'Se adjunta al FR13-01 cuando el tipo de reporte (8) es “Reporte inicial del turno”. Lleva el mismo folio (1) y registra el estado de cada habitación al abrir el turno.',
+                X, y, { width: W },
+              );
+              y += 30;
+              doc.font('Helvetica-Bold').fontSize(10).text('No. FOLIO: ', X, y, { continued: true })
+                .font('Helvetica').text(datos.noFolio, { continued: true })
+                .font('Helvetica-Bold').text('        FECHA: ', { continued: true })
+                .font('Helvetica').text(datos.fecha);
+              y += 26;
+            }
+
+            // Encabezado de la tabla
+            doc.rect(X, y, W, 22).fill(VERDE);
+            let cx = X;
+            doc.font('Helvetica-Bold').fontSize(9).fillColor('#FFFFFF');
+            for (const [t, w] of cols) {
+              doc.text(t, cx + 7, y + 7, { width: w - 10, lineBreak: false });
+              cx += w;
+            }
+            y += 22;
+
+            const bloque = filas.slice(p * POR_PAGINA, (p + 1) * POR_PAGINA);
+            const yTabla = y;
+            bloque.forEach((h, k) => {
+              const n = p * POR_PAGINA + k + 1;
+              const est = (h.estado || '').toUpperCase();
+              const color = est === 'DISPONIBLE' ? '#15803D' : est === 'BLOQUEADA' ? '#B91C1C' : est === 'OCUPADA' ? '#B45309' : TEXTO;
+              const valores = [
+                String(n),
+                h.noHabitacion,
+                h.piso != null ? String(h.piso) : '',
+                h.tipo.charAt(0) + h.tipo.slice(1).toLowerCase(),
+                est.charAt(0) + est.slice(1).toLowerCase(),
+              ];
+              cx = X;
+              valores.forEach((v, c) => {
+                doc.font(c === 4 ? 'Helvetica-Bold' : 'Helvetica').fontSize(9)
+                  .fillColor(c === 4 ? color : TEXTO)
+                  .text(v, cx + 7, y + 5, { width: cols[c][1] - 10, lineBreak: false });
+                cx += cols[c][1];
+              });
+              y += FILA;
+            });
+            if (bloque.length === 0) {
+              doc.font('Helvetica').fontSize(9).fillColor('#52525B')
+                .text('Sin habitaciones registradas.', X + 7, y + 5);
+              y += FILA;
+            }
+            // Cuadrícula
+            doc.lineWidth(0.7).strokeColor(BORDE);
+            for (let yy = yTabla; yy <= y + 0.1; yy += FILA) doc.moveTo(X, yy).lineTo(X + W, yy).stroke();
+            cx = X;
+            for (const [, w] of cols) {
+              doc.moveTo(cx, yTabla).lineTo(cx, y).stroke();
+              cx += w;
+            }
+            doc.moveTo(X + W, yTabla).lineTo(X + W, y).stroke();
+
+            if (p === paginas - 1) {
+              const cuenta = (e: string) => filas.filter((h) => (h.estado || '').toUpperCase() === e).length;
+              doc.font('Helvetica').fontSize(8.8).fillColor(TEXTO).text(
+                `Total de habitaciones: ${filas.length}     Disponibles: ${cuenta('DISPONIBLE')}     Ocupadas: ${cuenta('OCUPADA')}     Bloqueadas: ${cuenta('BLOQUEADA')}`,
+                X, y + 9,
+              );
+            }
+          }
+        }
+
+        // Pie con numeración en todas las páginas
+        const rango = doc.bufferedPageRange();
+        for (let i = 0; i < rango.count; i++) {
+          doc.switchToPage(rango.start + i);
+          doc.lineWidth(0.6).moveTo(X, 742).lineTo(X + W, 742).stroke('#C9C9C9');
+          doc.font('Helvetica').fontSize(7.5).fillColor(CHAMPAN).text(NOMBRE, X, 748, { lineBreak: false });
+          const pag = `Página ${i + 1} de ${rango.count}`;
+          doc.text(pag, X + W - doc.widthOfString(pag), 748, { lineBreak: false });
         }
 
         doc.end();

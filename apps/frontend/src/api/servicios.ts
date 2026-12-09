@@ -171,31 +171,16 @@ export async function apiObtenerHistorialReportes(filtros?: any) {
   return apiRequest(`/reportes/historial${query}`);
 }
 
-export function obtenerUrlDescargaPdf(noReporte: string) {
+/** Descarga un PDF protegido con la sesión y lo guarda con el nombre indicado. */
+async function descargarPdfAutenticado(ruta: string, nombreArchivo: string) {
   const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
-  return `${baseUrl}/documentos/pdf/${noReporte}.pdf`;
-}
-
-// ---------------------------------------------
-// SCH-1: Programación de Turno
-// ---------------------------------------------
-export async function apiDispararReporteInicialManual() {
-  return apiRequest('/turno/disparar-reporte-inicial', {
-    method: 'POST',
-  });
-}
-
-/** Descarga el PDF del reporte inicial indicado (o el más reciente). */
-export async function apiDescargarReporteInicialPdf(noReporte?: string) {
-  const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
-  const query = noReporte ? `?noReporte=${encodeURIComponent(noReporte)}` : '';
-  const res = await fetch(`${baseUrl}/turno/reporte-inicial/pdf${query}`, {
+  const res = await fetch(`${baseUrl}${ruta}`, {
     headers: { Authorization: `Bearer ${localStorage.getItem('token') ?? ''}` },
   });
   if (!res.ok) {
     let mensaje = res.status === 401
       ? 'Tu sesión expiró. Vuelve a iniciar sesión.'
-      : 'No se pudo descargar el reporte inicial.';
+      : 'No se pudo descargar el reporte.';
     try {
       mensaje = (await res.json()).mensaje || mensaje;
     } catch {
@@ -207,11 +192,34 @@ export async function apiDescargarReporteInicialPdf(noReporte?: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `ReporteInicial_${noReporte ?? 'ultimo'}.pdf`;
+  a.download = nombreArchivo;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/** Descarga el formato FR13-01 de un reporte. */
+export async function apiDescargarReportePdf(noReporte: string) {
+  return descargarPdfAutenticado(`/reportes/${encodeURIComponent(noReporte)}/pdf`, `${noReporte}.pdf`);
+}
+
+// ---------------------------------------------
+// SCH-1: Programación de Turno
+// ---------------------------------------------
+export async function apiDispararReporteInicialManual() {
+  return apiRequest('/turno/disparar-reporte-inicial', {
+    method: 'POST',
+  });
+}
+
+/** Descarga el FR13-01 con anexo del reporte inicial indicado (o el más reciente). */
+export async function apiDescargarReporteInicialPdf(noReporte?: string) {
+  const query = noReporte ? `?noReporte=${encodeURIComponent(noReporte)}` : '';
+  return descargarPdfAutenticado(
+    `/turno/reporte-inicial/pdf${query}`,
+    noReporte ? `${noReporte}.pdf` : 'FR13-01_ReporteInicial.pdf',
+  );
 }
 
 // ---------------------------------------------

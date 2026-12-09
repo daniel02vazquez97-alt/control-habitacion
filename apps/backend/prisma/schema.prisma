@@ -218,7 +218,7 @@ model Reparacion {
 
 model ReporteEstado {
   id            String        @id @default(uuid())
-  noReporte     String        @unique // FR08-03-YYYY-0001
+  noReporte     String        @unique // FR13-01-YYYY-00001
   anio          Int
   consecutivo   Int
   habitacionId  String?

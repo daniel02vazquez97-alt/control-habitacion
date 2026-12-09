@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
   EstadoExterno,
   TipoReporte,
   ReporteEstado,
   EstadoHabitacion,
+  InterfaceIntegracion,
 } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Sch8DocumentosService } from '../sch8-documentos/sch8-documentos.service';
@@ -30,9 +31,9 @@ export class Sch7ReportesService {
     });
 
     const siguiente = (ultimoReporte?.consecutivo || 0) + 1;
-    const padding = String(siguiente).padStart(4, '0');
+    const padding = String(siguiente).padStart(5, '0');
     return {
-      noReporte: `FR08-03-${anio}-${padding}`,
+      noReporte: `FR13-01-${anio}-${padding}`,
       consecutivo: siguiente,
     };
   }
@@ -51,33 +52,8 @@ export class Sch7ReportesService {
 
     const { noReporte, consecutivo } = await this.generarConsecutivoReporte(anio);
 
-    const supervisor = await this.prisma.empleado.findUnique({
-      where: { id: params.supervisorId },
-      select: { nombre: true },
-    });
-
-    // Formatear hora local de America/Hermosillo
-    const fechaStr = ahora.toLocaleDateString('es-MX', { timeZone: 'America/Hermosillo' });
-    const horaStr = ahora.toLocaleTimeString('es-MX', { timeZone: 'America/Hermosillo' });
-
-    // Generar PDF con SCH-8
-    let pdfPath: string | null = null;
-    try {
-      const pdf = await this.documentosService.generarPdfFR0803({
-        noReporte,
-        noHabitacion: params.noHabitacion,
-        tipoHabitacion: params.tipoHabitacion,
-        fecha: fechaStr,
-        hora: horaStr,
-        estadoExterno: params.estadoExterno,
-        supervisorNombre: supervisor?.nombre || 'Supervisor de Guardia',
-        observaciones: params.observaciones,
-      });
-      pdfPath = pdf.filePath;
-    } catch (e) {
-      this.logger.error(`Error generando PDF para reporte ${noReporte}:`, e);
-    }
-
+    // El PDF del FR13-01 se arma al descargarlo (GET /reportes/:noReporte/pdf),
+    // así no depende del disco del contenedor.
     const reporte = await this.prisma.reporteEstado.create({
       data: {
         noReporte,
@@ -89,7 +65,7 @@ export class Sch7ReportesService {
         observaciones: params.observaciones || null,
         supervisorId: params.supervisorId,
         fechaHora: ahora,
-        pdfPath,
+        pdfPath: null,
       },
       include: {
         habitacion: true,
@@ -97,7 +73,7 @@ export class Sch7ReportesService {
       },
     });
 
-    this.logger.log(`Reporte FR08-03 creado: ${noReporte} [Estado: ${params.estadoExterno}]`);
+    this.logger.log(`Reporte FR13-01 creado: ${noReporte} [Estado: ${params.estadoExterno}]`);
     return reporte;
   }
 
@@ -191,5 +167,62 @@ export class Sch7ReportesService {
       porcentajeOcupacion,
       conteoPorEstadoInterno: conteoInterno,
     };
+  }
+
+  /** Arma el PDF del formato FR13-01 de un reporte ya registrado. */
+  async obtenerPdf(noReporte: string): Promise<{ buffer: Buffer; nombreArchivo: string }> {
+    const reporte = await this.prisma.reporteEstado.findUnique({
+      where: { noReporte },
+      include: { habitacion: true, supervisor: { select: { nombre: true } } },
+    });
+    if (!reporte) {
+      throw new NotFoundException({
+        codigo: 'REPORTE_NO_ENCONTRADO',
+        mensaje: `No existe el reporte ${noReporte}.`,
+      });
+    }
+
+    const zona = 'America/Hermosillo';
+    const fecha = reporte.fechaHora.toLocaleDateString('es-MX', {
+      timeZone: zona, day: '2-digit', month: '2-digit', year: 'numeric',
+    });
+    const hora = reporte.fechaHora.toLocaleTimeString('es-MX', {
+      timeZone: zona, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    });
+
+    // Reporte inicial: la relación del anexo sale del mensaje HOSP_RES_1 guardado
+    // al emitirlo, para mostrar el estado de ese momento y no el actual.
+    let anexo: Array<{ noHabitacion: string; piso?: number | null; tipo: string; estado: string }> | undefined;
+    if (reporte.tipo === TipoReporte.INICIAL) {
+      const mensaje = await this.prisma.mensajeIntegracion.findFirst({
+        where: {
+          interface: InterfaceIntegracion.HOSP_RES_1,
+          payload: { path: ['noReporte'], equals: reporte.noReporte },
+        },
+      });
+      const lista = ((mensaje?.payload as any)?.habitaciones ?? []) as Array<{
+        noHabitacion: string; tipo: string; estado: string;
+      }>;
+      const pisos = new Map(
+        (await this.prisma.habitacion.findMany({ select: { noHabitacion: true, piso: true } }))
+          .map((h) => [h.noHabitacion, h.piso]),
+      );
+      anexo = lista.map((h) => ({ ...h, piso: pisos.get(h.noHabitacion) ?? null }));
+    }
+
+    const buffer = await this.documentosService.generarPdfFR1301({
+      noFolio: reporte.noReporte,
+      fecha,
+      hora,
+      responsable: reporte.supervisor?.nombre || 'Supervisor de guardia',
+      tipoReporte: reporte.tipo === TipoReporte.INICIAL ? 'INICIAL' : 'CAMBIO',
+      noHabitacion: reporte.habitacion?.noHabitacion,
+      piso: reporte.habitacion?.piso,
+      tipoHabitacion: reporte.habitacion?.tipo,
+      estado: reporte.estadoExterno,
+      observaciones: reporte.observaciones,
+      anexo,
+    });
+    return { buffer, nombreArchivo: `${reporte.noReporte}.pdf` };
   }
 }

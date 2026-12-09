@@ -19,7 +19,7 @@ import {
   apiObtenerEmpleados,
   apiCrearEmpleado,
   apiObtenerTurnos,
-  obtenerUrlDescargaPdf,
+  apiDescargarReportePdf,
 } from '../api/servicios';
 import { Modal } from '../components/common/Modal';
 import { RolEmpleado } from '@control-habitacion/shared';
@@ -28,10 +28,22 @@ export const GerentePanel: React.FC = () => {
   const queryClient = useQueryClient();
   const [seccion, setSeccion] = useState<'reportes' | 'personal'>('reportes');
 
-  // Filtros de reportes FR08-03
+  // Filtros de reportes FR13-01
   const [fechaInicio, setFechaInicio] = useState('');
   const [fechaFin, setFechaFin] = useState('');
   const [estadoFiltro, setEstadoFiltro] = useState('');
+  const [descargando, setDescargando] = useState<string | null>(null);
+
+  const descargarPdf = async (noReporte: string) => {
+    setDescargando(noReporte);
+    try {
+      await apiDescargarReportePdf(noReporte);
+    } catch (e: any) {
+      alert(e?.message || 'No se pudo descargar el reporte.');
+    } finally {
+      setDescargando(null);
+    }
+  };
 
   // Modal crear empleado
   const [modalEmpleadoAbierto, setModalEmpleadoAbierto] = useState(false);
@@ -92,7 +104,7 @@ export const GerentePanel: React.FC = () => {
           Panel de Gerencia de Control de Habitación
         </h2>
         <p className="text-sm text-slate-500">
-          Supervisión ejecutiva, métricas de ocupación, auditoría de reportes oficiales FR08-03 y administración del talento.
+          Supervisión ejecutiva, métricas de ocupación, auditoría de reportes oficiales FR13-01 y administración del talento.
         </p>
       </div>
 
@@ -168,7 +180,7 @@ export const GerentePanel: React.FC = () => {
           }`}
         >
           <FileText className="w-4 h-4" />
-          Historial de Reportes FR08-03 ({reportes.length})
+          Historial de Reportes FR13-01 ({reportes.length})
         </button>
 
         <button
@@ -184,13 +196,13 @@ export const GerentePanel: React.FC = () => {
         </button>
       </div>
 
-      {/* SECCIÓN 1: REPORTES FR08-03 */}
+      {/* SECCIÓN 1: REPORTES FR13-01 */}
       {seccion === 'reportes' && (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
               <h3 className="text-lg font-bold text-slate-900">
-                Auditoría de Reportes de Estado FR08-03
+                Auditoría de Reportes de Estado FR13-01
               </h3>
               <p className="text-xs text-slate-500">
                 Registros consecutivos anuales generados con firma digital del supervisor y descargables en PDF.
@@ -308,15 +320,15 @@ export const GerentePanel: React.FC = () => {
                         })}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <a
-                          href={obtenerUrlDescargaPdf(rep.noReporte)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg border border-blue-200 transition"
+                        <button
+                          type="button"
+                          onClick={() => descargarPdf(rep.noReporte)}
+                          disabled={descargando === rep.noReporte}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg border border-blue-200 transition disabled:opacity-50"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          PDF
-                        </a>
+                          {descargando === rep.noReporte ? '...' : 'PDF'}
+                        </button>
                       </td>
                     </tr>
                   ))}
