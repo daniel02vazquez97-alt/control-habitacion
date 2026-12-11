@@ -12,7 +12,9 @@ import {
   Plus,
   RefreshCw,
   PieChart,
+  ClipboardList,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import {
   apiObtenerOcupacion,
   apiObtenerHistorialReportes,
@@ -99,13 +101,22 @@ export const GerentePanel: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Encabezado */}
-      <div>
-        <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-          Panel de Gerencia de Control de Habitación
-        </h2>
-        <p className="text-sm text-slate-500">
-          Supervisión ejecutiva, métricas de ocupación, auditoría de reportes oficiales FR13-01 y administración del talento.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+            Panel de Gerencia de Control de Habitación
+          </h2>
+          <p className="text-sm text-slate-500">
+            Supervisión ejecutiva, métricas de ocupación, auditoría de reportes oficiales FR13-01 y administración del talento.
+          </p>
+        </div>
+        <Link
+          to="/trazabilidad?vista=movimientos"
+          className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-xl transition flex items-center gap-2 shadow-sm"
+        >
+          <ClipboardList className="w-4 h-4" />
+          Reporte de movimientos
+        </Link>
       </div>
 
       {/* Tarjetas de Métricas de Ocupación */}

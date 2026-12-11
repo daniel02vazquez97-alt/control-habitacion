@@ -39,6 +39,25 @@ export interface DatosInspeccionFR0802 {
   descripcionDanio?: string | null;
 }
 
+/** Datos para el PDF del reporte de movimientos del sistema. */
+export interface DatosReporteMovimientos {
+  desde: string;
+  hasta: string;
+  generadoEn: Date;
+  generadoPor: string;
+  total: number;
+  truncado: boolean;
+  resumen: Array<{ categoria: string; nombre: string; cantidad: number }>;
+  movimientos: Array<{
+    fechaHora: Date;
+    categoria: string;
+    habitacion: string | null;
+    accion: string;
+    detalle: string;
+    responsable: string;
+  }>;
+}
+
 @Injectable()
 export class Sch8DocumentosService {
   private readonly logger = new Logger(Sch8DocumentosService.name);
@@ -360,6 +379,165 @@ export class Sch8DocumentosService {
           doc.font('Helvetica').fontSize(7.5).fillColor(CHAMPAN).text(NOMBRE, X, 748, { lineBreak: false });
           const pag = `Página ${i + 1} de ${rango.count}`;
           doc.text(pag, X + W - doc.widthOfString(pag), 748, { lineBreak: false });
+        }
+
+        doc.end();
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  /** PDF horizontal con el resumen y el detalle cronológico de los movimientos del sistema. */
+  async generarPdfMovimientos(datos: DatosReporteMovimientos): Promise<Buffer> {
+    const VERDE = '#1F3D33';
+    const CHAMPAN = '#8A6A3F';
+    const BORDE = '#E3CFAE';
+    const CREMA = '#FAF5EE';
+    const SECCION = '#F1E5D3';
+    const TEXTO = '#1F2933';
+    const NOMBRE = 'Reporte de movimientos del sistema · Control de habitaciones';
+    const X = 33;
+    const W = 726;
+    const ALTO = 612;
+    const LIMITE_Y = 560;
+    const ZONA = 'America/Hermosillo';
+    const fmtFecha = (f: string) => f.split('-').reverse().join('/');
+    const fmtFechaHora = (d: Date) =>
+      new Date(d).toLocaleString('es-MX', {
+        timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+      });
+    // Nombres cortos para la columna Categoría; Helvetica no tiene la flecha →.
+    const CORTO: Record<string, string> = {
+      ESTADO: 'Estado', LIMPIEZA: 'Limpieza', INSPECCION: 'Inspección', REPARACION: 'Reparación',
+      REPORTE: 'Reporte FR13-01', RESERVACION: 'Reservación', RECEPCION: 'Recepción',
+      CONSULTA: 'Consulta API 15', INTEGRACION: 'Integración',
+    };
+    const limpio = (t: string) => (t || '').replace(/→/g, '->');
+
+    return new Promise((resolve, reject) => {
+      try {
+        const doc = new PDFDocument({ size: 'LETTER', layout: 'landscape', margin: 0, bufferPages: true });
+        const buffers: Buffer[] = [];
+        doc.on('data', buffers.push.bind(buffers));
+        doc.on('end', () => resolve(Buffer.concat(buffers)));
+
+        const encabezadoPagina = () => {
+          doc.font('Helvetica-Bold').fontSize(9).fillColor(CHAMPAN).text(NOMBRE, X, 26, { lineBreak: false });
+        };
+
+        // ---------- Portada del reporte ----------
+        encabezadoPagina();
+        let y = 50;
+        doc.rect(X, y, W, 62).fill(CREMA);
+        doc.lineWidth(1).rect(X, y, W, 62).stroke(BORDE);
+        doc.font('Helvetica-Bold').fontSize(15).fillColor(VERDE)
+          .text('SIERRA MADRE HOTEL RESORT - HOSPEDAJE', X, y + 12, { width: W, align: 'center' });
+        doc.font('Helvetica').fontSize(10).fillColor('#333333')
+          .text('REPORTE DE MOVIMIENTOS DEL SISTEMA CONTROL DE HABITACIONES', X, y + 32, { width: W, align: 'center' });
+        y += 74;
+
+        const periodo = datos.desde === datos.hasta
+          ? fmtFecha(datos.desde)
+          : `${fmtFecha(datos.desde)} al ${fmtFecha(datos.hasta)}`;
+        const dato = (etq: string, val: string, x: number) => {
+          doc.font('Helvetica-Bold').fontSize(9.5).fillColor(TEXTO).text(etq, x, y, { continued: true })
+            .font('Helvetica').text(` ${val}`, { lineBreak: false });
+        };
+        dato('Periodo:', periodo, X);
+        dato('Generado:', `${fmtFechaHora(datos.generadoEn)} (Hermosillo)`, X + 250);
+        dato('Por:', datos.generadoPor || '—', X + 520);
+        y += 22;
+
+        // Resumen por categoría
+        doc.rect(X, y, W, 20).fill(SECCION);
+        doc.font('Helvetica-Bold').fontSize(9.5).fillColor(VERDE)
+          .text(`RESUMEN · ${datos.total} movimientos`, X + 8, y + 6, { lineBreak: false });
+        y += 20;
+        const colsRes = 3;
+        const anchoRes = W / colsRes;
+        const filasRes = Math.ceil(datos.resumen.length / colsRes);
+        datos.resumen.forEach((r, k) => {
+          const cx = X + (k % colsRes) * anchoRes;
+          const cy = y + Math.floor(k / colsRes) * 20;
+          doc.lineWidth(0.7).rect(cx, cy, anchoRes, 20).stroke(BORDE);
+          doc.font('Helvetica').fontSize(9).fillColor(TEXTO).text(r.nombre, cx + 8, cy + 6, { width: anchoRes - 50, lineBreak: false });
+          doc.font('Helvetica-Bold').text(String(r.cantidad), cx + anchoRes - 40, cy + 6, { width: 32, align: 'right', lineBreak: false });
+        });
+        y += filasRes * 20 + 8;
+        if (datos.truncado) {
+          doc.font('Helvetica-Oblique').fontSize(8).fillColor('#B91C1C')
+            .text('El periodo tiene demasiados registros: se muestran los primeros 5000 de cada tipo. Use un periodo más corto.', X, y);
+          y += 14;
+        }
+        y += 6;
+
+        // ---------- Detalle ----------
+        const cols: Array<[string, number]> = [
+          ['No.', 30], ['Fecha y hora', 82], ['Categoría', 72], ['Hab.', 36],
+          ['Movimiento', 172], ['Detalle', 230], ['Responsable', 104],
+        ];
+        const encabezadoTabla = () => {
+          doc.rect(X, y, W, 20).fill(VERDE);
+          let cx = X;
+          doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#FFFFFF');
+          for (const [t, w] of cols) {
+            doc.text(t, cx + 4, y + 6, { width: w - 8, lineBreak: false });
+            cx += w;
+          }
+          y += 20;
+        };
+        encabezadoTabla();
+
+        if (datos.movimientos.length === 0) {
+          doc.font('Helvetica').fontSize(9).fillColor('#52525B')
+            .text('No se registraron movimientos en este periodo.', X + 6, y + 6);
+        }
+
+        datos.movimientos.forEach((mv, k) => {
+          const valores = [
+            String(k + 1),
+            fmtFechaHora(mv.fechaHora),
+            CORTO[mv.categoria] || mv.categoria,
+            mv.habitacion || '—',
+            limpio(mv.accion),
+            limpio(mv.detalle),
+            limpio(mv.responsable),
+          ];
+          const alto = Math.max(
+            16,
+            ...valores.map((v, c) => {
+              doc.font(c === 4 ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.8);
+              return doc.heightOfString(v, { width: cols[c][1] - 8 }) + 8;
+            }),
+          );
+          if (y + alto > LIMITE_Y) {
+            doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+            encabezadoPagina();
+            y = 44;
+            encabezadoTabla();
+          }
+          if (k % 2 === 1) doc.rect(X, y, W, alto).fill('#FBF8F3');
+          let cx = X;
+          valores.forEach((v, c) => {
+            doc.font(c === 4 ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.8).fillColor(TEXTO)
+              .text(v, cx + 4, y + 4, { width: cols[c][1] - 8 });
+            cx += cols[c][1];
+          });
+          doc.lineWidth(0.5).moveTo(X, y + alto).lineTo(X + W, y + alto).stroke(BORDE);
+          y += alto;
+        });
+
+        // Pie con numeración
+        const rango = doc.bufferedPageRange();
+        for (let i = 0; i < rango.count; i++) {
+          doc.switchToPage(rango.start + i);
+          doc.lineWidth(0.6).moveTo(X, ALTO - 36).lineTo(X + W, ALTO - 36).stroke('#C9C9C9');
+          doc.font('Helvetica').fontSize(7.5).fillColor(CHAMPAN)
+            .text(`${NOMBRE} · ${periodo}`, X, ALTO - 30, { lineBreak: false });
+          const pag = `Página ${i + 1} de ${rango.count}`;
+          doc.text(pag, X + W - doc.widthOfString(pag), ALTO - 30, { lineBreak: false });
         }
 
         doc.end();

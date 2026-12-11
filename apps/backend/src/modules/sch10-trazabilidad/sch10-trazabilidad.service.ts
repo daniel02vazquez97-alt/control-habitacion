@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Sch2InventarioService, aFechaUTC } from '../sch2-inventario/sch2-inventario.service';
 
@@ -23,6 +23,45 @@ export const TEXTO_MOTIVO: Record<string, string> = {
   EN_LIMPIEZA: 'Vacante sucia, en limpieza',
   PENDIENTE_INSPECCION: 'Vacante limpia, falta inspección',
 };
+
+/** Categorías del reporte de movimientos, en el orden en que se presentan. */
+export const CATEGORIAS_MOVIMIENTO: Record<string, string> = {
+  ESTADO: 'Cambios de estado',
+  LIMPIEZA: 'Limpiezas',
+  INSPECCION: 'Inspecciones (IT13-01)',
+  REPARACION: 'Reparaciones',
+  REPORTE: 'Reportes FR13-01',
+  RESERVACION: 'Reservaciones y cancelaciones',
+  RECEPCION: 'Check-in y check-out',
+  CONSULTA: 'Consultas de disponibilidad (API 15)',
+  INTEGRACION: 'Integración con otros equipos',
+};
+
+export interface Movimiento {
+  fechaHora: Date;
+  categoria: keyof typeof CATEGORIAS_MOVIMIENTO;
+  habitacion: string | null;
+  accion: string;
+  detalle: string;
+  responsable: string;
+}
+
+const ZONA = 'America/Hermosillo'; // UTC-7 todo el año
+const LIMITE_POR_FUENTE = 5000;
+const ESTADO_TEXTO: Record<string, string> = {
+  VACANTE_SUCIA: 'Vacante sucia',
+  VACANTE_LIMPIA: 'Vacante limpia',
+  VACANTE_INSPECCIONADA: 'Inspeccionada',
+  OCUPADA: 'Ocupada',
+  BLOQUEADA: 'Bloqueada',
+};
+const ORIGEN_TEXTO: Record<string, string> = {
+  USUARIO: 'Usuario del sistema',
+  RECEPCION: 'Recepción (API 14)',
+  SISTEMA: 'Sistema',
+};
+const conteo = (d: number, o: number, b: number) => `${d} disponibles, ${o} ocupadas, ${b} bloqueadas`;
+const persona = (e?: { nombre: string; rol?: string } | null) => (e ? (e.rol ? `${e.nombre} (${e.rol})` : e.nombre) : null);
 
 @Injectable()
 export class Sch10TrazabilidadService {
@@ -174,5 +213,202 @@ export class Sch10TrazabilidadService {
       bloqueadas: c.bloqueadas,
       detalle: ((c.detalle as any[]) || []).map((e) => ({ ...e, motivoTexto: TEXTO_MOTIVO[e.motivo] || e.motivo })),
     }));
+  }
+
+  /**
+   * Reporte de movimientos: todo lo que se hizo en el sistema en un periodo, en orden cronológico.
+   * Las fechas son días en hora de Hermosillo; sin fechas, el día de hoy.
+   */
+  async movimientos(f: { desde?: string; hasta?: string }) {
+    const esFecha = (x?: string) => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x);
+    if ((f.desde && !esFecha(f.desde)) || (f.hasta && !esFecha(f.hasta))) {
+      throw new BadRequestException({ codigo: 'FECHA_INVALIDA', mensaje: 'Las fechas deben tener el formato AAAA-MM-DD.' });
+    }
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: ZONA });
+    const desde = f.desde || f.hasta || hoy;
+    const hasta = f.hasta || desde;
+    if (hasta < desde) {
+      throw new BadRequestException({ codigo: 'RANGO_INVALIDO', mensaje: 'La fecha final no puede ser anterior a la inicial.' });
+    }
+    const rango = {
+      gte: new Date(`${desde}T00:00:00-07:00`),
+      lt: new Date(+new Date(`${hasta}T00:00:00-07:00`) + DIA_MS),
+    };
+    const take = LIMITE_POR_FUENTE;
+    const hab = { select: { noHabitacion: true } };
+    const emp = { select: { nombre: true, rol: true } };
+
+    const [
+      bitacoras, asignadas, terminadas, inspecciones, repRegistradas, repConfirmadas,
+      reportes, registros, consultas, mensajes,
+    ] = await Promise.all([
+      this.prisma.bitacoraEstado.findMany({ where: { fechaHora: rango }, include: { habitacion: hab, usuario: emp }, take }),
+      this.prisma.asignacionLimpieza.findMany({ where: { creadaEn: rango }, include: { habitacion: hab, camarista: emp, auxiliar: emp }, take }),
+      this.prisma.asignacionLimpieza.findMany({ where: { terminadaEn: rango }, include: { habitacion: hab, camarista: emp }, take }),
+      this.prisma.inspeccion.findMany({ where: { fechaHora: rango }, include: { habitacion: hab, supervisor: emp }, take }),
+      this.prisma.reparacion.findMany({ where: { creadaEn: rango }, include: { habitacion: hab }, take }),
+      this.prisma.reparacion.findMany({ where: { confirmadaEn: rango }, include: { habitacion: hab, confirmadaPorEmpleado: emp }, take }),
+      this.prisma.reporteEstado.findMany({ where: { fechaHora: rango }, include: { habitacion: hab, supervisor: emp }, take }),
+      this.prisma.registroDisponibilidad.findMany({ where: { fechaHora: rango }, take }),
+      this.prisma.consultaDisponibilidad.findMany({ where: { fechaHora: rango }, take }),
+      // Check-in/out y reservaciones ya salen de RegistroDisponibilidad: aquí solo lo que no queda en otra tabla.
+      this.prisma.mensajeIntegracion.findMany({
+        where: { fechaHora: rango, interface: { in: ['HOSP_RES_1', 'HOSP_RES_2', 'RES_HOSP_1'] } },
+        take,
+      }),
+    ]);
+
+    const m: Movimiento[] = [];
+
+    for (const b of bitacoras) {
+      m.push({
+        fechaHora: b.fechaHora,
+        categoria: 'ESTADO',
+        habitacion: b.habitacion.noHabitacion,
+        accion: `Cambio de estado: ${ESTADO_TEXTO[b.estadoAnterior]} → ${ESTADO_TEXTO[b.estadoNuevo]}`,
+        detalle: b.nota || '',
+        responsable: persona(b.usuario) || ORIGEN_TEXTO[b.origen] || b.origen,
+      });
+    }
+    for (const a of asignadas) {
+      const correccion = a.tipo === 'CORRECCION';
+      m.push({
+        fechaHora: a.creadaEn,
+        categoria: 'LIMPIEZA',
+        habitacion: a.habitacion.noHabitacion,
+        accion: correccion ? 'Limpieza de corrección asignada' : 'Limpieza asignada',
+        detalle: `Camarista: ${a.camarista.nombre} · Auxiliar: ${a.auxiliar.nombre}${a.detallesCorreccion ? ` · Corregir: ${a.detallesCorreccion}` : ''}`,
+        responsable: correccion ? 'Sistema (inspección no conforme)' : 'Supervisor de Housekeeping',
+      });
+    }
+    for (const a of terminadas) {
+      m.push({
+        fechaHora: a.terminadaEn!,
+        categoria: 'LIMPIEZA',
+        habitacion: a.habitacion.noHabitacion,
+        accion: 'Limpieza terminada; habitación reportada limpia',
+        detalle: a.tipo === 'CORRECCION' ? 'Corrección de detalles' : 'Limpieza de salida y reposición de blancos',
+        responsable: persona(a.camarista) || '',
+      });
+    }
+    for (const i of inspecciones) {
+      const puntos = (Array.isArray(i.puntos) ? i.puntos : []) as any[];
+      const fallas = puntos.filter((p) => !p.cumple);
+      const resultado = i.resultado === 'APROBADA' ? 'Aprobada' : i.resultado === 'DANIO' ? 'Daño detectado' : 'No cumple';
+      m.push({
+        fechaHora: i.fechaHora,
+        categoria: 'INSPECCION',
+        habitacion: i.habitacion.noHabitacion,
+        accion: `Inspección IT13-01: ${resultado}`,
+        detalle: [
+          `${puntos.length - fallas.length} de ${puntos.length} puntos conformes`,
+          ...fallas.map((p) => `punto ${p.numero}${p.observacion ? `: ${p.observacion}` : ''}`),
+          i.hayDanio ? `daño: ${i.descripcionDanio || 'sin descripción'}` : '',
+        ].filter(Boolean).join(' · '),
+        responsable: persona(i.supervisor) || '',
+      });
+    }
+    for (const r of repRegistradas) {
+      m.push({
+        fechaHora: r.creadaEn,
+        categoria: 'REPARACION',
+        habitacion: r.habitacion.noHabitacion,
+        accion: 'Reparación registrada; habitación bloqueada',
+        detalle: r.descripcion,
+        responsable: 'Sistema (inspección con daño)',
+      });
+    }
+    for (const r of repConfirmadas) {
+      m.push({
+        fechaHora: r.confirmadaEn!,
+        categoria: 'REPARACION',
+        habitacion: r.habitacion.noHabitacion,
+        accion: 'Reparación confirmada; regresa a vacante sucia',
+        detalle: r.descripcion,
+        responsable: persona(r.confirmadaPorEmpleado) || 'Supervisor de Housekeeping',
+      });
+    }
+    for (const r of reportes) {
+      const inicial = r.tipo === 'INICIAL';
+      m.push({
+        fechaHora: r.fechaHora,
+        categoria: 'REPORTE',
+        habitacion: r.habitacion?.noHabitacion ?? (inicial ? 'Todas' : null),
+        accion: `Reporte ${r.noReporte} emitido (${inicial ? 'inicial del turno' : 'cambio de estado'})`,
+        detalle: `${inicial ? '' : `Estado comunicado: ${r.estadoExterno}. `}${r.observaciones || ''}`.trim(),
+        responsable: persona(r.supervisor) || '',
+      });
+    }
+    for (const r of registros) {
+      const esRecepcion = r.evento === 'CHECKIN' || r.evento === 'CHECKOUT';
+      const accion = {
+        RESERVACION: `Reservación ${r.folioReserva ?? ''} registrada`,
+        CANCELACION: `Reservación ${r.folioReserva ?? ''} cancelada o retirada`,
+        CHECKIN: `Check-in${r.folioReserva ? ` (folio ${r.folioReserva})` : ''}`,
+        CHECKOUT: `Check-out${r.folioReserva ? ` (folio ${r.folioReserva})` : ''}`,
+      }[r.evento] || r.evento;
+      m.push({
+        fechaHora: r.fechaHora,
+        categoria: esRecepcion ? 'RECEPCION' : 'RESERVACION',
+        habitacion: r.noHabitacion,
+        accion: accion.replace(/\s+/g, ' ').trim(),
+        detalle: `Del ${f10(r.fechaEntrada)} al ${f10(r.fechaSalida)} · habitación ${r.estadoHabitacion.toLowerCase()} · después: ${conteo(r.disponibles, r.ocupadas, r.bloqueadas)} de ${r.total}`,
+        responsable: r.origen,
+      });
+    }
+    for (const c of consultas) {
+      const p = (c.parametros || {}) as any;
+      const filtros = [
+        p.estatus && `estatus ${p.estatus}`,
+        p.tipo && `tipo ${p.tipo}`,
+        p.noHabitacion && `habitación ${p.noHabitacion}`,
+      ].filter(Boolean);
+      m.push({
+        fechaHora: c.fechaHora,
+        categoria: 'CONSULTA',
+        habitacion: p.noHabitacion || null,
+        accion: 'Consulta de disponibilidad (API 15)',
+        detalle: `${c.fechaEntrada ? `Fechas ${f10(c.fechaEntrada)} → ${f10(c.fechaSalida)}` : 'Sin fechas (estado actual)'}${filtros.length ? ` · ${filtros.join(', ')}` : ''} · respuesta: ${conteo(c.disponibles, c.ocupadas, c.bloqueadas)}`,
+        responsable: c.ip ? `Equipo externo (IP ${c.ip})` : 'Equipo externo',
+      });
+    }
+    for (const x of mensajes) {
+      const p = (x.payload || {}) as any;
+      if (x.interface === 'RES_HOSP_1') {
+        // Las reservaciones del simulador ya aparecen como RESERVACION; aquí solo las sincronizaciones.
+        if (p.tipo !== 'SINCRONIZACION_RESERVAS') continue;
+        const largo = (v: any) => (Array.isArray(v) ? v.length : 0);
+        m.push({
+          fechaHora: x.fechaHora,
+          categoria: 'INTEGRACION',
+          habitacion: null,
+          accion: 'Sincronización con Gestión de Reservas',
+          detalle: `${largo(p.nuevas)} nuevas, ${largo(p.actualizadas)} actualizadas, ${largo(p.retiradas)} retiradas${largo(p.habitacionesAsignadas) ? ` · asignadas: ${p.habitacionesAsignadas.join(', ')}` : ''}`,
+          responsable: 'Sistema',
+        });
+        continue;
+      }
+      m.push({
+        fechaHora: x.fechaHora,
+        categoria: 'INTEGRACION',
+        habitacion: p.noHabitacion || (x.interface === 'HOSP_RES_1' ? 'Todas' : null),
+        accion: x.interface === 'HOSP_RES_1'
+          ? 'Reporte inicial para Reservaciones (HOSP_RES_1)'
+          : 'Cambio de estado para Reservaciones (HOSP_RES_2)',
+        detalle: `Estado del mensaje: ${x.estado}${p.noReporte ? ` · ${p.noReporte}` : ''}${x.ultimoError ? ` · error: ${x.ultimoError}` : ''}`,
+        responsable: 'Sistema',
+      });
+    }
+
+    m.sort((a, b) => +a.fechaHora - +b.fechaHora);
+    const resumen = Object.entries(CATEGORIAS_MOVIMIENTO).map(([categoria, nombre]) => ({
+      categoria,
+      nombre,
+      cantidad: m.filter((x) => x.categoria === categoria).length,
+    }));
+    const truncado = [bitacoras, asignadas, terminadas, inspecciones, repRegistradas, repConfirmadas, reportes, registros, consultas, mensajes]
+      .some((l) => l.length >= LIMITE_POR_FUENTE);
+
+    return { desde, hasta, generadoEn: new Date(), total: m.length, truncado, resumen, movimientos: m };
   }
 }

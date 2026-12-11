@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { ReporteMovimientos } from '../components/trazabilidad/ReporteMovimientos';
 import { Activity, ChevronDown, ChevronRight, FileSearch, History, Inbox, ListChecks } from 'lucide-react';
 import { apiObtenerHabitaciones, apiTrazabilidadConsultas, apiTrazabilidadHabitacion } from '../api/servicios';
 import { BadgeEstado } from '../components/common/BadgeEstado';
@@ -267,7 +269,10 @@ const Consultas: React.FC = () => {
 };
 
 export const Trazabilidad: React.FC = () => {
-  const [tab, setTab] = useState<'habitacion' | 'consultas'>('habitacion');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<'movimientos' | 'habitacion' | 'consultas'>(
+    params.get('vista') === 'movimientos' ? 'movimientos' : 'habitacion',
+  );
   return (
     <div className="space-y-6">
       <div>
@@ -282,6 +287,7 @@ export const Trazabilidad: React.FC = () => {
         {[
           ['habitacion', 'Por habitación'],
           ['consultas', 'Consultas de disponibilidad (API 15)'],
+          ['movimientos', 'Reporte de movimientos'],
         ].map(([k, t]) => (
           <button key={k} onClick={() => setTab(k as any)}
             className={`pb-3 px-4 text-sm font-bold border-b-2 transition ${tab === k ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
@@ -289,7 +295,7 @@ export const Trazabilidad: React.FC = () => {
           </button>
         ))}
       </div>
-      {tab === 'habitacion' ? <PorHabitacion /> : <Consultas />}
+      {tab === 'movimientos' ? <ReporteMovimientos /> : tab === 'habitacion' ? <PorHabitacion /> : <Consultas />}
     </div>
   );
 };

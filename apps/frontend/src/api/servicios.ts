@@ -334,6 +334,19 @@ export async function apiTrazabilidadHabitacion(noHabitacion: string, fecha?: st
   return apiRequest(`/trazabilidad/habitaciones/${encodeURIComponent(noHabitacion)}${q}`);
 }
 
+/** Reporte de movimientos del sistema (todo lo que se hizo en un periodo). */
+export async function apiTrazabilidadMovimientos(desde: string, hasta: string) {
+  return apiRequest(`/trazabilidad/movimientos?desde=${desde}&hasta=${hasta}`);
+}
+
+/** Descarga el reporte de movimientos en PDF. */
+export async function apiDescargarMovimientosPdf(desde: string, hasta: string) {
+  return descargarPdfAutenticado(
+    `/trazabilidad/movimientos/pdf?desde=${desde}&hasta=${hasta}`,
+    `Movimientos_${desde}${hasta !== desde ? `_a_${hasta}` : ''}.pdf`,
+  );
+}
+
 export async function apiTrazabilidadConsultas(filtros: { desde?: string; hasta?: string; limite?: number }) {
   const p = new URLSearchParams();
   Object.entries(filtros).forEach(([k, v]) => v !== undefined && v !== '' && p.append(k, String(v)));
