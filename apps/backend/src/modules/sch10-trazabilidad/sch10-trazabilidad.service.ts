@@ -217,23 +217,30 @@ export class Sch10TrazabilidadService {
 
   /**
    * Reporte de movimientos: todo lo que se hizo en el sistema en un periodo, en orden cronológico.
-   * Las fechas son días en hora de Hermosillo; sin fechas, el día de hoy.
+   * Fechas y horas en hora de Hermosillo. Sin fechas, el día de hoy; sin horas, el día completo.
+   * El periodo va de (desde, horaDesde) a (hasta, horaHasta), incluido el minuto final.
    */
-  async movimientos(f: { desde?: string; hasta?: string }) {
+  async movimientos(f: { desde?: string; hasta?: string; horaDesde?: string; horaHasta?: string }) {
     const esFecha = (x?: string) => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x);
+    const esHora = (x?: string) => !!x && /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
     if ((f.desde && !esFecha(f.desde)) || (f.hasta && !esFecha(f.hasta))) {
       throw new BadRequestException({ codigo: 'FECHA_INVALIDA', mensaje: 'Las fechas deben tener el formato AAAA-MM-DD.' });
     }
+    if ((f.horaDesde && !esHora(f.horaDesde)) || (f.horaHasta && !esHora(f.horaHasta))) {
+      throw new BadRequestException({ codigo: 'HORA_INVALIDA', mensaje: 'Las horas deben tener el formato HH:MM (00:00 a 23:59).' });
+    }
+    const horaDesde = f.horaDesde || '00:00';
+    const horaHasta = f.horaHasta || '23:59';
     const hoy = new Date().toLocaleDateString('en-CA', { timeZone: ZONA });
     const desde = f.desde || f.hasta || hoy;
     const hasta = f.hasta || desde;
-    if (hasta < desde) {
-      throw new BadRequestException({ codigo: 'RANGO_INVALIDO', mensaje: 'La fecha final no puede ser anterior a la inicial.' });
-    }
     const rango = {
-      gte: new Date(`${desde}T00:00:00-07:00`),
-      lt: new Date(+new Date(`${hasta}T00:00:00-07:00`) + DIA_MS),
+      gte: new Date(`${desde}T${horaDesde}:00-07:00`),
+      lt: new Date(+new Date(`${hasta}T${horaHasta}:00-07:00`) + 60_000),
     };
+    if (rango.lt <= rango.gte) {
+      throw new BadRequestException({ codigo: 'RANGO_INVALIDO', mensaje: 'El final del periodo no puede ser anterior al inicio.' });
+    }
     const take = LIMITE_POR_FUENTE;
     const hab = { select: { noHabitacion: true } };
     const emp = { select: { nombre: true, rol: true } };
@@ -409,6 +416,6 @@ export class Sch10TrazabilidadService {
     const truncado = [bitacoras, asignadas, terminadas, inspecciones, repRegistradas, repConfirmadas, reportes, registros, consultas, mensajes]
       .some((l) => l.length >= LIMITE_POR_FUENTE);
 
-    return { desde, hasta, generadoEn: new Date(), total: m.length, truncado, resumen, movimientos: m };
+    return { desde, hasta, horaDesde, horaHasta, generadoEn: new Date(), total: m.length, truncado, resumen, movimientos: m };
   }
 }

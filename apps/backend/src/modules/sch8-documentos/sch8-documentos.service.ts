@@ -43,6 +43,8 @@ export interface DatosInspeccionFR0802 {
 export interface DatosReporteMovimientos {
   desde: string;
   hasta: string;
+  horaDesde?: string;
+  horaHasta?: string;
   generadoEn: Date;
   generadoPor: string;
   total: number;
@@ -438,16 +440,23 @@ export class Sch8DocumentosService {
           .text('REPORTE DE MOVIMIENTOS DEL SISTEMA CONTROL DE HABITACIONES', X, y + 32, { width: W, align: 'center' });
         y += 74;
 
-        const periodo = datos.desde === datos.hasta
-          ? fmtFecha(datos.desde)
-          : `${fmtFecha(datos.desde)} al ${fmtFecha(datos.hasta)}`;
+        const hIni = datos.horaDesde || '00:00';
+        const hFin = datos.horaHasta || '23:59';
+        const diaCompleto = hIni === '00:00' && hFin === '23:59';
+        const periodo = diaCompleto
+          ? datos.desde === datos.hasta
+            ? fmtFecha(datos.desde)
+            : `${fmtFecha(datos.desde)} al ${fmtFecha(datos.hasta)}`
+          : datos.desde === datos.hasta
+            ? `${fmtFecha(datos.desde)} de ${hIni} a ${hFin}`
+            : `${fmtFecha(datos.desde)} ${hIni} al ${fmtFecha(datos.hasta)} ${hFin}`;
         const dato = (etq: string, val: string, x: number) => {
           doc.font('Helvetica-Bold').fontSize(9.5).fillColor(TEXTO).text(etq, x, y, { continued: true })
             .font('Helvetica').text(` ${val}`, { lineBreak: false });
         };
         dato('Periodo:', periodo, X);
-        dato('Generado:', `${fmtFechaHora(datos.generadoEn)} (Hermosillo)`, X + 250);
-        dato('Por:', datos.generadoPor || '—', X + 520);
+        dato('Generado:', `${fmtFechaHora(datos.generadoEn)} (Hermosillo)`, X + 300);
+        dato('Por:', datos.generadoPor || '—', X + 540);
         y += 22;
 
         // Resumen por categoría

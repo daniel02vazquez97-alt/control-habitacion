@@ -23,27 +23,41 @@ export class Sch10TrazabilidadController {
   @ApiOperation({ summary: 'Reporte de movimientos: todo lo que se hizo en el sistema en un periodo' })
   @ApiQuery({ name: 'desde', required: false, description: 'AAAA-MM-DD (por omisión, hoy)' })
   @ApiQuery({ name: 'hasta', required: false, description: 'AAAA-MM-DD (por omisión, igual a desde)' })
-  async movimientos(@Query('desde') desde?: string, @Query('hasta') hasta?: string) {
-    return this.servicio.movimientos({ desde, hasta });
+  @ApiQuery({ name: 'horaDesde', required: false, description: 'HH:MM, hora de Hermosillo (por omisión, 00:00)' })
+  @ApiQuery({ name: 'horaHasta', required: false, description: 'HH:MM, hora de Hermosillo (por omisión, 23:59)' })
+  async movimientos(
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+    @Query('horaDesde') horaDesde?: string,
+    @Query('horaHasta') horaHasta?: string,
+  ) {
+    return this.servicio.movimientos({ desde, hasta, horaDesde, horaHasta });
   }
 
   @Get('movimientos/pdf')
   @ApiOperation({ summary: 'Reporte de movimientos en PDF' })
   @ApiQuery({ name: 'desde', required: false, description: 'AAAA-MM-DD (por omisión, hoy)' })
   @ApiQuery({ name: 'hasta', required: false, description: 'AAAA-MM-DD (por omisión, igual a desde)' })
+  @ApiQuery({ name: 'horaDesde', required: false, description: 'HH:MM, hora de Hermosillo (por omisión, 00:00)' })
+  @ApiQuery({ name: 'horaHasta', required: false, description: 'HH:MM, hora de Hermosillo (por omisión, 23:59)' })
   @ApiProduces('application/pdf')
   async movimientosPdf(
     @Req() req: any,
     @Res() res: Response,
     @Query('desde') desde?: string,
     @Query('hasta') hasta?: string,
+    @Query('horaDesde') horaDesde?: string,
+    @Query('horaHasta') horaHasta?: string,
   ) {
-    const reporte = await this.servicio.movimientos({ desde, hasta });
+    const reporte = await this.servicio.movimientos({ desde, hasta, horaDesde, horaHasta });
     const buffer = await this.documentos.generarPdfMovimientos({
       ...reporte,
       generadoPor: req.user ? `${req.user.nombre} (${req.user.rol})` : '',
     });
-    const nombre = `Movimientos_${reporte.desde}${reporte.hasta !== reporte.desde ? `_a_${reporte.hasta}` : ''}.pdf`;
+    const diaCompleto = reporte.horaDesde === '00:00' && reporte.horaHasta === '23:59';
+    const nombre = `Movimientos_${reporte.desde}${reporte.hasta !== reporte.desde ? `_a_${reporte.hasta}` : ''}${
+      diaCompleto ? '' : `_${reporte.horaDesde.replace(':', '')}-${reporte.horaHasta.replace(':', '')}`
+    }.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
     res.setHeader('Content-Length', buffer.length);

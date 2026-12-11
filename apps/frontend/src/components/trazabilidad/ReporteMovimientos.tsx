@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, Download, Search } from 'lucide-react';
-import { apiDescargarMovimientosPdf, apiTrazabilidadMovimientos } from '../../api/servicios';
+import { apiDescargarMovimientosPdf, apiTrazabilidadMovimientos, PeriodoMovimientos } from '../../api/servicios';
 
 const hoy = () => new Date().toLocaleDateString('en-CA');
 const fechaHora = (f: string) =>
@@ -25,14 +25,20 @@ const COLOR: Record<string, string> = {
 export const ReporteMovimientos: React.FC = () => {
   const [desde, setDesde] = useState(hoy());
   const [hasta, setHasta] = useState(hoy());
-  const [periodo, setPeriodo] = useState<{ desde: string; hasta: string } | null>(null);
+  const [horaDesde, setHoraDesde] = useState('00:00');
+  const [horaHasta, setHoraHasta] = useState('23:59');
+  const [periodo, setPeriodo] = useState<PeriodoMovimientos | null>(null);
+
+  const formulario: PeriodoMovimientos = { desde, hasta, horaDesde, horaHasta };
+  // Mismo día: la hora final no puede ser anterior a la inicial.
+  const invalido = hasta < desde || (hasta === desde && horaHasta < horaDesde) || !horaDesde || !horaHasta;
   const [ocultas, setOcultas] = useState<string[]>([]);
   const [descargando, setDescargando] = useState(false);
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
 
   const { data, isFetching, error } = useQuery({
     queryKey: ['movimientos', periodo],
-    queryFn: () => apiTrazabilidadMovimientos(periodo!.desde, periodo!.hasta),
+    queryFn: () => apiTrazabilidadMovimientos(periodo!),
     enabled: !!periodo,
   });
 
@@ -48,7 +54,7 @@ export const ReporteMovimientos: React.FC = () => {
     setErrorPdf(null);
     setDescargando(true);
     try {
-      await apiDescargarMovimientosPdf(desde, hasta);
+      await apiDescargarMovimientosPdf(formulario);
     } catch (e: any) {
       setErrorPdf(e?.message || 'No se pudo descargar el reporte.');
     } finally {
@@ -68,7 +74,7 @@ export const ReporteMovimientos: React.FC = () => {
           onSubmit={(e) => {
             e.preventDefault();
             setOcultas([]);
-            setPeriodo({ desde, hasta });
+            setPeriodo(formulario);
           }}
           className="flex flex-wrap items-end gap-3"
         >
@@ -82,15 +88,36 @@ export const ReporteMovimientos: React.FC = () => {
             <input type="date" required value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)}
               className="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" />
           </label>
-          <button type="submit" disabled={hasta < desde}
+          <label className="text-xs font-semibold text-slate-600">
+            Hora desde
+            <input type="time" required value={horaDesde} onChange={(e) => setHoraDesde(e.target.value)}
+              className="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" />
+          </label>
+          <label className="text-xs font-semibold text-slate-600">
+            Hora hasta
+            <input type="time" required value={horaHasta} onChange={(e) => setHoraHasta(e.target.value)}
+              className="mt-1 block rounded-lg border border-slate-300 p-2 text-sm" />
+          </label>
+          <button type="button" onClick={() => { setHoraDesde('00:00'); setHoraHasta('23:59'); }}
+            className="px-3 py-2.5 text-xs font-semibold text-slate-500 hover:text-slate-800">
+            Día completo
+          </button>
+          <button type="submit" disabled={invalido}
             className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-lg flex items-center gap-2 disabled:opacity-50">
             <Search className="w-4 h-4" /> Generar reporte
           </button>
-          <button type="button" onClick={descargar} disabled={descargando || hasta < desde}
+          <button type="button" onClick={descargar} disabled={descargando || invalido}
             className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-bold rounded-lg flex items-center gap-2 disabled:opacity-50">
             <Download className="w-4 h-4" /> {descargando ? 'Descargando…' : 'Descargar PDF'}
           </button>
         </form>
+        <p className="text-[11px] text-slate-400">
+          Horas de Hermosillo. El periodo va de la fecha y hora inicial a la fecha y hora final; para una franja de un solo
+          día, usa la misma fecha en Desde y Hasta.
+        </p>
+        {hasta === desde && horaHasta < horaDesde && (
+          <p className="text-xs font-semibold text-red-600">La hora final no puede ser anterior a la inicial.</p>
+        )}
         {errorPdf && <p className="text-xs font-semibold text-red-600">{errorPdf}</p>}
       </div>
 
@@ -105,7 +132,9 @@ export const ReporteMovimientos: React.FC = () => {
               <ClipboardList className="w-5 h-5 text-blue-600" />
               <h3 className="font-bold text-slate-900">
                 {data.total} movimientos del {data.desde.split('-').reverse().join('/')}
-                {data.hasta !== data.desde && ` al ${data.hasta.split('-').reverse().join('/')}`}
+                {data.hasta !== data.desde
+                  ? ` ${data.horaDesde} al ${data.hasta.split('-').reverse().join('/')} ${data.horaHasta}`
+                  : ` de ${data.horaDesde} a ${data.horaHasta}`}
               </h3>
             </div>
             <div className="flex flex-wrap gap-2">

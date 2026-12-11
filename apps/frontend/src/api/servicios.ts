@@ -334,16 +334,29 @@ export async function apiTrazabilidadHabitacion(noHabitacion: string, fecha?: st
   return apiRequest(`/trazabilidad/habitaciones/${encodeURIComponent(noHabitacion)}${q}`);
 }
 
+/** Periodo del reporte de movimientos: fechas AAAA-MM-DD y horas HH:MM (Hermosillo). */
+export interface PeriodoMovimientos {
+  desde: string;
+  hasta: string;
+  horaDesde: string;
+  horaHasta: string;
+}
+const queryMovimientos = (p: PeriodoMovimientos) =>
+  `desde=${p.desde}&hasta=${p.hasta}&horaDesde=${encodeURIComponent(p.horaDesde)}&horaHasta=${encodeURIComponent(p.horaHasta)}`;
+
 /** Reporte de movimientos del sistema (todo lo que se hizo en un periodo). */
-export async function apiTrazabilidadMovimientos(desde: string, hasta: string) {
-  return apiRequest(`/trazabilidad/movimientos?desde=${desde}&hasta=${hasta}`);
+export async function apiTrazabilidadMovimientos(p: PeriodoMovimientos) {
+  return apiRequest(`/trazabilidad/movimientos?${queryMovimientos(p)}`);
 }
 
 /** Descarga el reporte de movimientos en PDF. */
-export async function apiDescargarMovimientosPdf(desde: string, hasta: string) {
+export async function apiDescargarMovimientosPdf(p: PeriodoMovimientos) {
+  const diaCompleto = p.horaDesde === '00:00' && p.horaHasta === '23:59';
   return descargarPdfAutenticado(
-    `/trazabilidad/movimientos/pdf?desde=${desde}&hasta=${hasta}`,
-    `Movimientos_${desde}${hasta !== desde ? `_a_${hasta}` : ''}.pdf`,
+    `/trazabilidad/movimientos/pdf?${queryMovimientos(p)}`,
+    `Movimientos_${p.desde}${p.hasta !== p.desde ? `_a_${p.hasta}` : ''}${
+      diaCompleto ? '' : `_${p.horaDesde.replace(':', '')}-${p.horaHasta.replace(':', '')}`
+    }.pdf`,
   );
 }
 
