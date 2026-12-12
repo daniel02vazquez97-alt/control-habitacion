@@ -63,6 +63,194 @@ const ORIGEN_TEXTO: Record<string, string> = {
 const conteo = (d: number, o: number, b: number) => `${d} disponibles, ${o} ocupadas, ${b} bloqueadas`;
 const persona = (e?: { nombre: string; rol?: string } | null) => (e ? (e.rol ? `${e.nombre} (${e.rol})` : e.nombre) : null);
 
+/** Un párrafo del resumen escrito: título corto y texto. */
+export interface ParrafoResumen {
+  titulo: string;
+  texto: string;
+}
+
+/** Une una lista en español: "a", "a y b", "a, b y c"; corta las listas largas. */
+function enumerar(items: string[], max = 10): string {
+  const u = [...new Set(items.filter(Boolean))];
+  if (u.length === 0) return '';
+  const visibles = u.slice(0, max);
+  const resto = u.length - visibles.length;
+  if (resto > 0) return `${visibles.join(', ')} y ${resto} más`;
+  return visibles.length === 1 ? visibles[0] : `${visibles.slice(0, -1).join(', ')} y ${visibles[visibles.length - 1]}`;
+}
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+const habs = (lista: Array<{ habitacion?: { noHabitacion: string } | null; noHabitacion?: string | null }>) =>
+  [...new Set(lista.map((x) => x.habitacion?.noHabitacion ?? x.noHabitacion ?? '').filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+const conteoPor = <T,>(lista: T[], clave: (x: T) => string) => {
+  const c = new Map<string, number>();
+  for (const x of lista) c.set(clave(x), (c.get(clave(x)) ?? 0) + 1);
+  return [...c.entries()].sort((a, b) => b[1] - a[1]);
+};
+
+/** "la habitación 104" o "las habitaciones 104 y 106". */
+const laHab = (l: string[]) => (l.length === 1 ? `la habitación ${l[0]}` : `las habitaciones ${enumerar(l)}`);
+/** Elige la forma singular o plural de una palabra o verbo. */
+const sp = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+
+/** Redacta en prosa lo que pasó en el periodo, a partir de los registros de cada tabla. */
+function redactarResumen(periodo: string, d: Record<string, any[]>, movimientos: Movimiento[]): ParrafoResumen[] {
+  const p: ParrafoResumen[] = [];
+  if (movimientos.length === 0) {
+    return [{ titulo: 'General', texto: `En el periodo ${periodo} no se registró ningún movimiento en el sistema Control de habitaciones.` }];
+  }
+  const conHab = movimientos.filter((m) => m.habitacion && m.habitacion !== 'Todas');
+  const tocadas = habs(conHab.map((m) => ({ noHabitacion: m.habitacion })));
+  const masActivas = conteoPor(conHab, (m) => m.habitacion!).slice(0, 3).map(([h, n]) => `${h} (${plural(n, 'movimiento', 'movimientos')})`);
+  p.push({
+    titulo: 'General',
+    texto: `En el periodo ${periodo} se ${sp(movimientos.length, 'registró', 'registraron')} ${plural(movimientos.length, 'movimiento', 'movimientos')} en el sistema Control de habitaciones` +
+      (tocadas.length ? `, relacionados con ${plural(tocadas.length, 'habitación', 'habitaciones')}` : '') + '.' +
+      (masActivas.length > 1 ? ` Las habitaciones con más actividad fueron ${enumerar(masActivas)}.` : masActivas.length ? ` La habitación con más actividad fue la ${masActivas[0]}.` : ''),
+  });
+
+  const b = d.bitacoras;
+  if (b.length) {
+    const tipos = conteoPor(b, (x) => `de ${ESTADO_TEXTO[x.estadoAnterior].toLowerCase()} a ${ESTADO_TEXTO[x.estadoNuevo].toLowerCase()}`)
+      .map(([t, n]) => `${n} ${t}`);
+    const origen = conteoPor(b, (x) => x.origen).map(([o, n]) =>
+      `${n} ${o === 'USUARIO' ? `por ${sp(n, 'un usuario', 'usuarios')} del sistema` : o === 'RECEPCION' ? 'por Recepción (API 14)' : 'automáticos del sistema'}`);
+    p.push({
+      titulo: 'Cambios de estado',
+      texto: `${sp(b.length, 'Hubo', 'Hubo')} ${plural(b.length, 'cambio', 'cambios')} de estado en ${laHab(habs(b))}: ${enumerar(tipos, 6)}. ` +
+        `${sp(b.length, 'Este cambio fue', 'De ellos,')} ${enumerar(origen)}.`,
+    });
+  }
+
+  const asig = d.asignadas, term = d.terminadas;
+  if (asig.length || term.length) {
+    const correcciones = asig.filter((a) => a.tipo === 'CORRECCION');
+    const porCamarista = conteoPor(term, (t) => t.camarista?.nombre || 'sin nombre').map(([n, c]) => `${n} (${c})`);
+    const oraciones: string[] = [];
+    if (asig.length) {
+      oraciones.push(`Se ${sp(asig.length, 'asignó', 'asignaron')} ${plural(asig.length, 'limpieza', 'limpiezas')} en ${laHab(habs(asig))}` +
+        (correcciones.length ? `; ${correcciones.length} de corrección por inspecciones no conformes` : '') + '.');
+    }
+    if (term.length) {
+      const h = habs(term);
+      oraciones.push(`Se ${sp(term.length, 'terminó', 'terminaron')} ${plural(term.length, 'limpieza', 'limpiezas')} y ${laHab(h)} ${sp(h.length, 'se reportó limpia', 'se reportaron limpias')}` +
+        (porCamarista.length ? `; ${sp(porCamarista.length, 'la camarista que la terminó fue', 'las camaristas que las terminaron fueron')} ${enumerar(porCamarista)}` : '') + '.');
+    }
+    const pendientes = asig.filter((a) => !a.terminadaEn).length;
+    if (pendientes > 0) oraciones.push(`Al cierre del periodo ${plural(pendientes, 'limpieza asignada seguía', 'limpiezas asignadas seguían')} sin terminar.`);
+    p.push({ titulo: 'Limpiezas', texto: oraciones.join(' ') });
+  }
+
+  const ins = d.inspecciones;
+  if (ins.length) {
+    const apr = ins.filter((i) => i.resultado === 'APROBADA');
+    const nc = ins.filter((i) => i.resultado === 'NO_CUMPLE');
+    const dan = ins.filter((i) => i.resultado === 'DANIO');
+    const partes = [
+      apr.length && `${apr.length} ${sp(apr.length, 'aprobada', 'aprobadas')} (${enumerar(habs(apr))}), que ${sp(apr.length, 'quedó disponible', 'quedaron disponibles')}`,
+      nc.length && `${nc.length} que no ${sp(nc.length, 'cumplió', 'cumplieron')} (${enumerar(habs(nc))}) y ${sp(nc.length, 'regresó', 'regresaron')} a corrección`,
+      dan.length && `${dan.length} con daño (${enumerar(dan.map((i) => `${i.habitacion.noHabitacion}: ${i.descripcionDanio || 'sin descripción'}`), 5)}), que ${sp(dan.length, 'quedó bloqueada', 'quedaron bloqueadas')}`,
+    ].filter(Boolean) as string[];
+    p.push({
+      titulo: 'Inspecciones (IT13-01)',
+      texto: `Se ${sp(ins.length, 'realizó', 'realizaron')} ${plural(ins.length, 'inspección', 'inspecciones')} con la lista de chequeo IT13-01: ${enumerar(partes)}.`,
+    });
+  }
+
+  const rr = d.repRegistradas, rc = d.repConfirmadas;
+  if (rr.length || rc.length) {
+    const t = [
+      rr.length && `Se ${sp(rr.length, 'registró', 'registraron')} ${plural(rr.length, 'reparación', 'reparaciones')} por daños detectados en ${laHab(habs(rr))}.`,
+      rc.length && `Se ${sp(rc.length, 'confirmó', 'confirmaron')} ${plural(rc.length, 'reparación', 'reparaciones')} en ${laHab(habs(rc))}, que ${sp(habs(rc).length, 'regresó', 'regresaron')} a vacante sucia para limpiarse e inspeccionarse de nuevo.`,
+    ].filter(Boolean).join(' ');
+    p.push({ titulo: 'Reparaciones', texto: t });
+  }
+
+  const rep = d.reportes;
+  if (rep.length) {
+    const ini = rep.filter((r) => r.tipo === 'INICIAL');
+    const cam = rep.filter((r) => r.tipo !== 'INICIAL');
+    const porEstado = conteoPor(cam, (r) => r.estadoExterno).map(([e, n]) => `${n} ${e.toLowerCase()}`);
+    const folios = rep.map((r) => r.noReporte).sort();
+    p.push({
+      titulo: 'Reportes FR13-01',
+      texto: `Se ${sp(rep.length, 'emitió', 'emitieron')} ${plural(rep.length, 'reporte', 'reportes')} FR13-01` +
+        (folios.length > 1 ? `, del folio ${folios[0]} al ${folios[folios.length - 1]}` : `, con folio ${folios[0]}`) + ': ' +
+        enumerar([
+          ini.length ? `${ini.length} ${sp(ini.length, 'reporte inicial', 'reportes iniciales')} de turno` : '',
+          cam.length ? `${cam.length} de cambio de estado (${enumerar(porEstado)})` : '',
+        ]) + '.',
+    });
+  }
+
+  const reg = d.registros;
+  const resv = reg.filter((r) => r.evento === 'RESERVACION');
+  const canc = reg.filter((r) => r.evento === 'CANCELACION');
+  if (resv.length || canc.length) {
+    const t = [
+      resv.length && `Se ${sp(resv.length, 'registró', 'registraron')} ${plural(resv.length, 'reservación', 'reservaciones')}: ${enumerar(resv.map((r) => `${r.folioReserva ?? 'sin folio'} en la habitación ${r.noHabitacion ?? '—'}`), 8)}.`,
+      canc.length && `Se ${sp(canc.length, 'canceló o retiró', 'cancelaron o retiraron')} ${plural(canc.length, 'reservación', 'reservaciones')} (${enumerar(canc.map((r) => r.folioReserva ?? 'sin folio'), 8)}), con lo que esas noches volvieron a estar disponibles.`,
+    ].filter(Boolean).join(' ');
+    const u = [...resv, ...canc].sort((x, y) => +x.fechaHora - +y.fechaHora).pop();
+    p.push({
+      titulo: 'Reservaciones',
+      texto: t + (u ? ` Después del último movimiento, para esas fechas quedaban ${u.disponibles} habitaciones disponibles, ${u.ocupadas} ocupadas y ${u.bloqueadas} bloqueadas de ${u.total}.` : ''),
+    });
+  }
+
+  const cin = reg.filter((r) => r.evento === 'CHECKIN');
+  const cout = reg.filter((r) => r.evento === 'CHECKOUT');
+  if (cin.length || cout.length) {
+    const partes = [
+      cin.length && `${plural(cin.length, 'check-in', 'check-ins')} (${laHab(habs(cin))}, que ${sp(habs(cin).length, 'quedó ocupada', 'quedaron ocupadas')})`,
+      cout.length && `${plural(cout.length, 'check-out', 'check-outs')} (${laHab(habs(cout))}, que ${sp(habs(cout).length, 'pasó', 'pasaron')} a vacante sucia para su limpieza)`,
+    ].filter(Boolean) as string[];
+    p.push({ titulo: 'Check-in y check-out', texto: `Recepción informó por la API 14 ${enumerar(partes)}.` });
+  }
+
+  const con = d.consultas;
+  if (con.length) {
+    const ips = new Set(con.map((c) => c.ip).filter(Boolean));
+    const conFechas = con.filter((c) => c.fechaEntrada).length;
+    const sinFechas = con.length - conFechas;
+    p.push({
+      titulo: 'Consultas de disponibilidad (API 15)',
+      texto: `Los otros equipos consultaron la disponibilidad ${plural(con.length, 'vez', 'veces')}` +
+        (ips.size ? ` desde ${plural(ips.size, 'dirección IP', 'direcciones IP distintas')}` : '') + ': ' +
+        enumerar([
+          conFechas ? `${conFechas} para fechas específicas` : '',
+          sinFechas ? `${sinFechas} sobre el estado actual de las habitaciones` : '',
+        ]) + '.',
+    });
+  }
+
+  const men = d.mensajes;
+  const sinc = men.filter((x) => x.interface === 'RES_HOSP_1' && (x.payload as any)?.tipo === 'SINCRONIZACION_RESERVAS');
+  const salientes = men.filter((x) => x.interface !== 'RES_HOSP_1');
+  if (sinc.length || salientes.length) {
+    const largo = (v: any) => (Array.isArray(v) ? v.length : 0);
+    const nuevas = sinc.reduce((s, x) => s + largo((x.payload as any).nuevas), 0);
+    const retiradas = sinc.reduce((s, x) => s + largo((x.payload as any).retiradas), 0);
+    const t = [
+      sinc.length && `El sistema se sincronizó ${plural(sinc.length, 'vez', 'veces')} con Gestión de Reservas` +
+        (nuevas || retiradas
+          ? `: ${enumerar([nuevas ? `${sp(nuevas, 'llegó', 'llegaron')} ${plural(nuevas, 'reservación nueva', 'reservaciones nuevas')}` : '', retiradas ? `se ${sp(retiradas, 'retiró', 'retiraron')} ${retiradas}` : ''])}.`
+          : ', sin reservaciones nuevas ni retiradas.'),
+      salientes.length && `Se ${sp(salientes.length, 'generó', 'generaron')} ${plural(salientes.length, 'mensaje', 'mensajes')} de estado para Reservaciones.`,
+    ].filter(Boolean).join(' ');
+    p.push({ titulo: 'Integración con otros equipos', texto: t });
+  }
+
+  const personas = conteoPor(
+    movimientos.filter((m) => m.responsable && !/^Sistema|^Equipo externo|^Supervisor de Housekeeping$/.test(m.responsable)),
+    (m) => m.responsable,
+  ).slice(0, 8).map(([r, n]) => `${r} con ${n}`);
+  if (personas.length) {
+    p.push({ titulo: 'Participantes', texto: `${sp(personas.length, 'Registró movimientos', 'Registraron movimientos')} ${enumerar(personas, 8)}.` });
+  }
+  return p;
+}
+
 @Injectable()
 export class Sch10TrazabilidadService {
   constructor(
@@ -416,6 +604,19 @@ export class Sch10TrazabilidadService {
     const truncado = [bitacoras, asignadas, terminadas, inspecciones, repRegistradas, repConfirmadas, reportes, registros, consultas, mensajes]
       .some((l) => l.length >= LIMITE_POR_FUENTE);
 
-    return { desde, hasta, horaDesde, horaHasta, generadoEn: new Date(), total: m.length, truncado, resumen, movimientos: m };
+    const fmt = (x: string) => x.split('-').reverse().join('/');
+    const periodo = desde === hasta
+      ? `del ${fmt(desde)}${horaDesde === '00:00' && horaHasta === '23:59' ? '' : ` de ${horaDesde} a ${horaHasta}`}`
+      : `del ${fmt(desde)} ${horaDesde} al ${fmt(hasta)} ${horaHasta}`;
+    const ordenar = (l: any[], campo: string) => [...l].sort((a, b) => +a[campo] - +b[campo]);
+    const resumenEscrito = redactarResumen(periodo, {
+      bitacoras, asignadas, terminadas, inspecciones, repRegistradas, repConfirmadas, reportes,
+      registros: ordenar(registros, 'fechaHora'), consultas, mensajes,
+    }, m);
+
+    return {
+      desde, hasta, horaDesde, horaHasta, generadoEn: new Date(), total: m.length, truncado,
+      resumen, resumenEscrito, movimientos: m,
+    };
   }
 }

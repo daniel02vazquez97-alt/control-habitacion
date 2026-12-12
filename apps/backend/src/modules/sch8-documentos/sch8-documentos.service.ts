@@ -50,6 +50,8 @@ export interface DatosReporteMovimientos {
   total: number;
   truncado: boolean;
   resumen: Array<{ categoria: string; nombre: string; cantidad: number }>;
+  /** Resumen redactado en prosa, que va al final del PDF. */
+  resumenEscrito?: Array<{ titulo: string; texto: string }>;
   movimientos: Array<{
     fechaHora: Date;
     categoria: string;
@@ -537,6 +539,37 @@ export class Sch8DocumentosService {
           doc.lineWidth(0.5).moveTo(X, y + alto).lineTo(X + W, y + alto).stroke(BORDE);
           y += alto;
         });
+
+        // ---------- Resumen escrito ----------
+        if (datos.resumenEscrito?.length) {
+          doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+          encabezadoPagina();
+          y = 50;
+          doc.rect(X, y, W, 22).fill(SECCION);
+          doc.font('Helvetica-Bold').fontSize(10).fillColor(VERDE)
+            .text('RESUMEN ESCRITO DE LOS MOVIMIENTOS', X + 8, y + 7, { lineBreak: false });
+          y += 34;
+          const ANCHO_TITULO = 150;
+          for (const parrafo of datos.resumenEscrito) {
+            const texto = limpio(parrafo.texto);
+            doc.font('Helvetica').fontSize(9.5);
+            const alto = Math.max(
+              doc.heightOfString(texto, { width: W - ANCHO_TITULO - 10, lineGap: 2 }),
+              doc.font('Helvetica-Bold').heightOfString(parrafo.titulo, { width: ANCHO_TITULO - 10 }),
+            );
+            if (y + alto > LIMITE_Y) {
+              doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+              encabezadoPagina();
+              y = 50;
+            }
+            doc.font('Helvetica-Bold').fontSize(9.5).fillColor(VERDE)
+              .text(parrafo.titulo, X, y, { width: ANCHO_TITULO - 10 });
+            doc.font('Helvetica').fontSize(9.5).fillColor(TEXTO)
+              .text(texto, X + ANCHO_TITULO, y, { width: W - ANCHO_TITULO - 10, lineGap: 2 });
+            y += alto + 12;
+            doc.lineWidth(0.5).moveTo(X, y - 6).lineTo(X + W, y - 6).stroke(BORDE);
+          }
+        }
 
         // Pie con numeración
         const rango = doc.bufferedPageRange();
