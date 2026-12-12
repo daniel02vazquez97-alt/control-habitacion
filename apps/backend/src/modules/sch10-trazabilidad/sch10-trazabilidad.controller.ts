@@ -35,7 +35,8 @@ export class Sch10TrazabilidadController {
   }
 
   @Get('movimientos/pdf')
-  @ApiOperation({ summary: 'Reporte de movimientos en PDF' })
+  @ApiOperation({ summary: 'Reporte de movimientos en PDF (con soloResumen=true, solo el resumen escrito)' })
+  @ApiQuery({ name: 'soloResumen', required: false, type: Boolean, description: 'true: solo el resumen escrito, sin tablas' })
   @ApiQuery({ name: 'desde', required: false, description: 'AAAA-MM-DD (por omisión, hoy)' })
   @ApiQuery({ name: 'hasta', required: false, description: 'AAAA-MM-DD (por omisión, igual a desde)' })
   @ApiQuery({ name: 'horaDesde', required: false, description: 'HH:MM, hora de Hermosillo (por omisión, 00:00)' })
@@ -48,14 +49,17 @@ export class Sch10TrazabilidadController {
     @Query('hasta') hasta?: string,
     @Query('horaDesde') horaDesde?: string,
     @Query('horaHasta') horaHasta?: string,
+    @Query('soloResumen') soloResumen?: string,
   ) {
     const reporte = await this.servicio.movimientos({ desde, hasta, horaDesde, horaHasta });
+    const resumenSolo = soloResumen === 'true' || soloResumen === '1';
     const buffer = await this.documentos.generarPdfMovimientos({
       ...reporte,
+      soloResumen: resumenSolo,
       generadoPor: req.user ? `${req.user.nombre} (${req.user.rol})` : '',
     });
     const diaCompleto = reporte.horaDesde === '00:00' && reporte.horaHasta === '23:59';
-    const nombre = `Movimientos_${reporte.desde}${reporte.hasta !== reporte.desde ? `_a_${reporte.hasta}` : ''}${
+    const nombre = `${resumenSolo ? 'ResumenMovimientos' : 'Movimientos'}_${reporte.desde}${reporte.hasta !== reporte.desde ? `_a_${reporte.hasta}` : ''}${
       diaCompleto ? '' : `_${reporte.horaDesde.replace(':', '')}-${reporte.horaHasta.replace(':', '')}`
     }.pdf`;
     res.setHeader('Content-Type', 'application/pdf');

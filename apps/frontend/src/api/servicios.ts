@@ -349,12 +349,12 @@ export async function apiTrazabilidadMovimientos(p: PeriodoMovimientos) {
   return apiRequest(`/trazabilidad/movimientos?${queryMovimientos(p)}`);
 }
 
-/** Descarga el reporte de movimientos en PDF. */
-export async function apiDescargarMovimientosPdf(p: PeriodoMovimientos) {
+/** Descarga el reporte de movimientos en PDF; con soloResumen, únicamente el resumen escrito. */
+export async function apiDescargarMovimientosPdf(p: PeriodoMovimientos, soloResumen = false) {
   const diaCompleto = p.horaDesde === '00:00' && p.horaHasta === '23:59';
   return descargarPdfAutenticado(
-    `/trazabilidad/movimientos/pdf?${queryMovimientos(p)}`,
-    `Movimientos_${p.desde}${p.hasta !== p.desde ? `_a_${p.hasta}` : ''}${
+    `/trazabilidad/movimientos/pdf?${queryMovimientos(p)}${soloResumen ? '&soloResumen=true' : ''}`,
+    `${soloResumen ? 'ResumenMovimientos' : 'Movimientos'}_${p.desde}${p.hasta !== p.desde ? `_a_${p.hasta}` : ''}${
       diaCompleto ? '' : `_${p.horaDesde.replace(':', '')}-${p.horaHasta.replace(':', '')}`
     }.pdf`,
   );

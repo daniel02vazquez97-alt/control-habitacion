@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ClipboardList, Download, Search } from 'lucide-react';
+import { ClipboardList, Download, FileText, Search } from 'lucide-react';
 import { apiDescargarMovimientosPdf, apiTrazabilidadMovimientos, PeriodoMovimientos } from '../../api/servicios';
 
 const hoy = () => new Date().toLocaleDateString('en-CA');
@@ -33,7 +33,7 @@ export const ReporteMovimientos: React.FC = () => {
   // Mismo día: la hora final no puede ser anterior a la inicial.
   const invalido = hasta < desde || (hasta === desde && horaHasta < horaDesde) || !horaDesde || !horaHasta;
   const [ocultas, setOcultas] = useState<string[]>([]);
-  const [descargando, setDescargando] = useState(false);
+  const [descargando, setDescargando] = useState<'completo' | 'resumen' | null>(null);
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
 
   const { data, isFetching, error } = useQuery({
@@ -50,15 +50,15 @@ export const ReporteMovimientos: React.FC = () => {
     ((data?.resumen ?? []) as any[]).map((r) => [r.categoria, r.nombre]),
   );
 
-  const descargar = async () => {
+  const descargar = async (tipo: 'completo' | 'resumen') => {
     setErrorPdf(null);
-    setDescargando(true);
+    setDescargando(tipo);
     try {
-      await apiDescargarMovimientosPdf(formulario);
+      await apiDescargarMovimientosPdf(formulario, tipo === 'resumen');
     } catch (e: any) {
       setErrorPdf(e?.message || 'No se pudo descargar el reporte.');
     } finally {
-      setDescargando(false);
+      setDescargando(null);
     }
   };
 
@@ -106,9 +106,14 @@ export const ReporteMovimientos: React.FC = () => {
             className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-lg flex items-center gap-2 disabled:opacity-50">
             <Search className="w-4 h-4" /> Generar reporte
           </button>
-          <button type="button" onClick={descargar} disabled={descargando || invalido}
+          <button type="button" onClick={() => descargar('completo')} disabled={!!descargando || invalido}
             className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-bold rounded-lg flex items-center gap-2 disabled:opacity-50">
-            <Download className="w-4 h-4" /> {descargando ? 'Descargando…' : 'Descargar PDF'}
+            <Download className="w-4 h-4" /> {descargando === 'completo' ? 'Descargando…' : 'Descargar PDF'}
+          </button>
+          <button type="button" onClick={() => descargar('resumen')} disabled={!!descargando || invalido}
+            title="PDF solo con el resumen escrito, sin tablas"
+            className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-bold rounded-lg flex items-center gap-2 disabled:opacity-50">
+            <FileText className="w-4 h-4" /> {descargando === 'resumen' ? 'Descargando…' : 'PDF resumen escrito'}
           </button>
         </form>
         <p className="text-[11px] text-slate-400">

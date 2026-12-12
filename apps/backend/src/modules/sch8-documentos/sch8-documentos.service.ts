@@ -52,6 +52,8 @@ export interface DatosReporteMovimientos {
   resumen: Array<{ categoria: string; nombre: string; cantidad: number }>;
   /** Resumen redactado en prosa, que va al final del PDF. */
   resumenEscrito?: Array<{ titulo: string; texto: string }>;
+  /** true: el PDF lleva solo el encabezado y el resumen escrito, sin tablas. */
+  soloResumen?: boolean;
   movimientos: Array<{
     fechaHora: Date;
     categoria: string;
@@ -439,7 +441,12 @@ export class Sch8DocumentosService {
         doc.font('Helvetica-Bold').fontSize(15).fillColor(VERDE)
           .text('SIERRA MADRE HOTEL RESORT - HOSPEDAJE', X, y + 12, { width: W, align: 'center' });
         doc.font('Helvetica').fontSize(10).fillColor('#333333')
-          .text('REPORTE DE MOVIMIENTOS DEL SISTEMA CONTROL DE HABITACIONES', X, y + 32, { width: W, align: 'center' });
+          .text(
+            datos.soloResumen
+              ? 'RESUMEN ESCRITO DE MOVIMIENTOS DEL SISTEMA CONTROL DE HABITACIONES'
+              : 'REPORTE DE MOVIMIENTOS DEL SISTEMA CONTROL DE HABITACIONES',
+            X, y + 32, { width: W, align: 'center' },
+          );
         y += 74;
 
         const hIni = datos.horaDesde || '00:00';
@@ -461,90 +468,97 @@ export class Sch8DocumentosService {
         dato('Por:', datos.generadoPor || '—', X + 540);
         y += 22;
 
-        // Resumen por categoría
-        doc.rect(X, y, W, 20).fill(SECCION);
-        doc.font('Helvetica-Bold').fontSize(9.5).fillColor(VERDE)
-          .text(`RESUMEN · ${datos.total} movimientos`, X + 8, y + 6, { lineBreak: false });
-        y += 20;
-        const colsRes = 3;
-        const anchoRes = W / colsRes;
-        const filasRes = Math.ceil(datos.resumen.length / colsRes);
-        datos.resumen.forEach((r, k) => {
-          const cx = X + (k % colsRes) * anchoRes;
-          const cy = y + Math.floor(k / colsRes) * 20;
-          doc.lineWidth(0.7).rect(cx, cy, anchoRes, 20).stroke(BORDE);
-          doc.font('Helvetica').fontSize(9).fillColor(TEXTO).text(r.nombre, cx + 8, cy + 6, { width: anchoRes - 50, lineBreak: false });
-          doc.font('Helvetica-Bold').text(String(r.cantidad), cx + anchoRes - 40, cy + 6, { width: 32, align: 'right', lineBreak: false });
-        });
-        y += filasRes * 20 + 8;
-        if (datos.truncado) {
-          doc.font('Helvetica-Oblique').fontSize(8).fillColor('#B91C1C')
-            .text('El periodo tiene demasiados registros: se muestran los primeros 5000 de cada tipo. Use un periodo más corto.', X, y);
-          y += 14;
-        }
-        y += 6;
-
-        // ---------- Detalle ----------
-        const cols: Array<[string, number]> = [
-          ['No.', 30], ['Fecha y hora', 82], ['Categoría', 72], ['Hab.', 36],
-          ['Movimiento', 172], ['Detalle', 230], ['Responsable', 104],
-        ];
-        const encabezadoTabla = () => {
-          doc.rect(X, y, W, 20).fill(VERDE);
-          let cx = X;
-          doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#FFFFFF');
-          for (const [t, w] of cols) {
-            doc.text(t, cx + 4, y + 6, { width: w - 8, lineBreak: false });
-            cx += w;
-          }
+        // Versión completa: tabla de resumen y detalle. La versión "solo resumen" pasa directo al texto.
+        if (!datos.soloResumen) {
+          // Resumen por categoría
+          doc.rect(X, y, W, 20).fill(SECCION);
+          doc.font('Helvetica-Bold').fontSize(9.5).fillColor(VERDE)
+            .text(`RESUMEN · ${datos.total} movimientos`, X + 8, y + 6, { lineBreak: false });
           y += 20;
-        };
-        encabezadoTabla();
-
-        if (datos.movimientos.length === 0) {
-          doc.font('Helvetica').fontSize(9).fillColor('#52525B')
-            .text('No se registraron movimientos en este periodo.', X + 6, y + 6);
-        }
-
-        datos.movimientos.forEach((mv, k) => {
-          const valores = [
-            String(k + 1),
-            fmtFechaHora(mv.fechaHora),
-            CORTO[mv.categoria] || mv.categoria,
-            mv.habitacion || '—',
-            limpio(mv.accion),
-            limpio(mv.detalle),
-            limpio(mv.responsable),
-          ];
-          const alto = Math.max(
-            16,
-            ...valores.map((v, c) => {
-              doc.font(c === 4 ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.8);
-              return doc.heightOfString(v, { width: cols[c][1] - 8 }) + 8;
-            }),
-          );
-          if (y + alto > LIMITE_Y) {
-            doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
-            encabezadoPagina();
-            y = 44;
-            encabezadoTabla();
-          }
-          if (k % 2 === 1) doc.rect(X, y, W, alto).fill('#FBF8F3');
-          let cx = X;
-          valores.forEach((v, c) => {
-            doc.font(c === 4 ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.8).fillColor(TEXTO)
-              .text(v, cx + 4, y + 4, { width: cols[c][1] - 8 });
-            cx += cols[c][1];
+          const colsRes = 3;
+          const anchoRes = W / colsRes;
+          const filasRes = Math.ceil(datos.resumen.length / colsRes);
+          datos.resumen.forEach((r, k) => {
+            const cx = X + (k % colsRes) * anchoRes;
+            const cy = y + Math.floor(k / colsRes) * 20;
+            doc.lineWidth(0.7).rect(cx, cy, anchoRes, 20).stroke(BORDE);
+            doc.font('Helvetica').fontSize(9).fillColor(TEXTO).text(r.nombre, cx + 8, cy + 6, { width: anchoRes - 50, lineBreak: false });
+            doc.font('Helvetica-Bold').text(String(r.cantidad), cx + anchoRes - 40, cy + 6, { width: 32, align: 'right', lineBreak: false });
           });
-          doc.lineWidth(0.5).moveTo(X, y + alto).lineTo(X + W, y + alto).stroke(BORDE);
-          y += alto;
-        });
+          y += filasRes * 20 + 8;
+          if (datos.truncado) {
+            doc.font('Helvetica-Oblique').fontSize(8).fillColor('#B91C1C')
+              .text('El periodo tiene demasiados registros: se muestran los primeros 5000 de cada tipo. Use un periodo más corto.', X, y);
+            y += 14;
+          }
+          y += 6;
+
+          // ---------- Detalle ----------
+          const cols: Array<[string, number]> = [
+            ['No.', 30], ['Fecha y hora', 82], ['Categoría', 72], ['Hab.', 36],
+            ['Movimiento', 172], ['Detalle', 230], ['Responsable', 104],
+          ];
+          const encabezadoTabla = () => {
+            doc.rect(X, y, W, 20).fill(VERDE);
+            let cx = X;
+            doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#FFFFFF');
+            for (const [t, w] of cols) {
+              doc.text(t, cx + 4, y + 6, { width: w - 8, lineBreak: false });
+              cx += w;
+            }
+            y += 20;
+          };
+          encabezadoTabla();
+
+          if (datos.movimientos.length === 0) {
+            doc.font('Helvetica').fontSize(9).fillColor('#52525B')
+              .text('No se registraron movimientos en este periodo.', X + 6, y + 6);
+          }
+
+          datos.movimientos.forEach((mv, k) => {
+            const valores = [
+              String(k + 1),
+              fmtFechaHora(mv.fechaHora),
+              CORTO[mv.categoria] || mv.categoria,
+              mv.habitacion || '—',
+              limpio(mv.accion),
+              limpio(mv.detalle),
+              limpio(mv.responsable),
+            ];
+            const alto = Math.max(
+              16,
+              ...valores.map((v, c) => {
+                doc.font(c === 4 ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.8);
+                return doc.heightOfString(v, { width: cols[c][1] - 8 }) + 8;
+              }),
+            );
+            if (y + alto > LIMITE_Y) {
+              doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+              encabezadoPagina();
+              y = 44;
+              encabezadoTabla();
+            }
+            if (k % 2 === 1) doc.rect(X, y, W, alto).fill('#FBF8F3');
+            let cx = X;
+            valores.forEach((v, c) => {
+              doc.font(c === 4 ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.8).fillColor(TEXTO)
+                .text(v, cx + 4, y + 4, { width: cols[c][1] - 8 });
+              cx += cols[c][1];
+            });
+            doc.lineWidth(0.5).moveTo(X, y + alto).lineTo(X + W, y + alto).stroke(BORDE);
+            y += alto;
+          });
+        }
 
         // ---------- Resumen escrito ----------
         if (datos.resumenEscrito?.length) {
-          doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
-          encabezadoPagina();
-          y = 50;
+          if (datos.soloResumen) {
+            y += 6;
+          } else {
+            doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+            encabezadoPagina();
+            y = 50;
+          }
           doc.rect(X, y, W, 22).fill(SECCION);
           doc.font('Helvetica-Bold').fontSize(10).fillColor(VERDE)
             .text('RESUMEN ESCRITO DE LOS MOVIMIENTOS', X + 8, y + 7, { lineBreak: false });
