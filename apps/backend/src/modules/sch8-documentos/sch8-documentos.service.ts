@@ -403,10 +403,13 @@ export class Sch8DocumentosService {
     const SECCION = '#F1E5D3';
     const TEXTO = '#1F2933';
     const NOMBRE = 'Reporte de movimientos del sistema · Control de habitaciones';
-    const X = 33;
-    const W = 726;
-    const ALTO = 612;
-    const LIMITE_Y = 560;
+    // La versión completa va en horizontal por la tabla; la de solo resumen, en vertical como un documento.
+    const vertical = !!datos.soloResumen;
+    const LAYOUT = vertical ? 'portrait' : 'landscape';
+    const X = vertical ? 54 : 33;
+    const W = vertical ? 504 : 726;
+    const ALTO = vertical ? 792 : 612;
+    const LIMITE_Y = vertical ? 735 : 560;
     const ZONA = 'America/Hermosillo';
     const fmtFecha = (f: string) => f.split('-').reverse().join('/');
     const fmtFechaHora = (d: Date) =>
@@ -424,7 +427,7 @@ export class Sch8DocumentosService {
 
     return new Promise((resolve, reject) => {
       try {
-        const doc = new PDFDocument({ size: 'LETTER', layout: 'landscape', margin: 0, bufferPages: true });
+        const doc = new PDFDocument({ size: 'LETTER', layout: LAYOUT, margin: 0, bufferPages: true });
         const buffers: Buffer[] = [];
         doc.on('data', buffers.push.bind(buffers));
         doc.on('end', () => resolve(Buffer.concat(buffers)));
@@ -463,10 +466,12 @@ export class Sch8DocumentosService {
           doc.font('Helvetica-Bold').fontSize(9.5).fillColor(TEXTO).text(etq, x, y, { continued: true })
             .font('Helvetica').text(` ${val}`, { lineBreak: false });
         };
-        dato('Periodo:', periodo, X);
-        dato('Generado:', `${fmtFechaHora(datos.generadoEn)} (Hermosillo)`, X + 300);
-        dato('Por:', datos.generadoPor || '—', X + 540);
-        y += 22;
+        if (!datos.soloResumen) {
+          dato('Periodo:', periodo, X);
+          dato('Generado:', `${fmtFechaHora(datos.generadoEn)} (Hermosillo)`, X + 300);
+          dato('Por:', datos.generadoPor || '—', X + 540);
+          y += 22;
+        }
 
         // Versión completa: tabla de resumen y detalle. La versión "solo resumen" pasa directo al texto.
         if (!datos.soloResumen) {
@@ -533,7 +538,7 @@ export class Sch8DocumentosService {
               }),
             );
             if (y + alto > LIMITE_Y) {
-              doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+              doc.addPage({ size: 'LETTER', layout: LAYOUT, margin: 0 });
               encabezadoPagina();
               y = 44;
               encabezadoTabla();
@@ -550,38 +555,67 @@ export class Sch8DocumentosService {
           });
         }
 
-        // ---------- Resumen escrito ----------
+        // ---------- Resumen escrito (en prosa, sin tabla) ----------
         if (datos.resumenEscrito?.length) {
           if (datos.soloResumen) {
-            y += 6;
+            y += 8;
           } else {
-            doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+            doc.addPage({ size: 'LETTER', layout: LAYOUT, margin: 0 });
             encabezadoPagina();
             y = 50;
+            doc.font('Helvetica-Bold').fontSize(13).fillColor(VERDE).text('Resumen de los movimientos', X, y);
+            y += 22;
+            doc.lineWidth(1).moveTo(X, y).lineTo(X + W, y).stroke(BORDE);
+            y += 14;
           }
-          doc.rect(X, y, W, 22).fill(SECCION);
-          doc.font('Helvetica-Bold').fontSize(10).fillColor(VERDE)
-            .text('RESUMEN ESCRITO DE LOS MOVIMIENTOS', X + 8, y + 7, { lineBreak: false });
-          y += 34;
-          const ANCHO_TITULO = 150;
+          const TAM = vertical ? 10.5 : 10;
+          const opciones = { width: W, align: 'justify' as const, lineGap: 3 };
           for (const parrafo of datos.resumenEscrito) {
             const texto = limpio(parrafo.texto);
-            doc.font('Helvetica').fontSize(9.5);
-            const alto = Math.max(
-              doc.heightOfString(texto, { width: W - ANCHO_TITULO - 10, lineGap: 2 }),
-              doc.font('Helvetica-Bold').heightOfString(parrafo.titulo, { width: ANCHO_TITULO - 10 }),
-            );
-            if (y + alto > LIMITE_Y) {
-              doc.addPage({ size: 'LETTER', layout: 'landscape', margin: 0 });
+            doc.font('Helvetica-Bold').fontSize(TAM + 1);
+            const altoTitulo = doc.heightOfString(parrafo.titulo, { width: W });
+            doc.font('Helvetica').fontSize(TAM);
+            const altoTexto = doc.heightOfString(texto, opciones);
+            // El subtítulo no se queda solo al final de una hoja.
+            if (y + altoTitulo + Math.min(altoTexto, 40) > LIMITE_Y) {
+              doc.addPage({ size: 'LETTER', layout: LAYOUT, margin: 0 });
               encabezadoPagina();
               y = 50;
             }
-            doc.font('Helvetica-Bold').fontSize(9.5).fillColor(VERDE)
-              .text(parrafo.titulo, X, y, { width: ANCHO_TITULO - 10 });
-            doc.font('Helvetica').fontSize(9.5).fillColor(TEXTO)
-              .text(texto, X + ANCHO_TITULO, y, { width: W - ANCHO_TITULO - 10, lineGap: 2 });
-            y += alto + 12;
-            doc.lineWidth(0.5).moveTo(X, y - 6).lineTo(X + W, y - 6).stroke(BORDE);
+            doc.font('Helvetica-Bold').fontSize(TAM + 1).fillColor(VERDE).text(parrafo.titulo, X, y, { width: W });
+            y += altoTitulo + 4;
+            // El párrafo puede seguir en la hoja siguiente: se escribe por líneas que quepan.
+            const palabras = texto.split(' ');
+            let linea = '';
+            const lineas: string[] = [];
+            doc.font('Helvetica').fontSize(TAM);
+            for (const pal of palabras) {
+              const prueba = linea ? `${linea} ${pal}` : pal;
+              if (doc.widthOfString(prueba) > W && linea) {
+                lineas.push(linea);
+                linea = pal;
+              } else {
+                linea = prueba;
+              }
+            }
+            if (linea) lineas.push(linea);
+            const altoLinea = doc.currentLineHeight() + 3;
+            // Se escribe por bloques de líneas que caben en la hoja; cada bloque se justifica completo.
+            let k = 0;
+            while (k < lineas.length) {
+              let caben = Math.floor((LIMITE_Y - y) / altoLinea);
+              if (caben < 1) {
+                doc.addPage({ size: 'LETTER', layout: LAYOUT, margin: 0 });
+                encabezadoPagina();
+                y = 50;
+                caben = Math.floor((LIMITE_Y - y) / altoLinea);
+              }
+              const bloque = lineas.slice(k, k + caben).join(' ');
+              doc.font('Helvetica').fontSize(TAM).fillColor(TEXTO).text(bloque, X, y, opciones);
+              y += doc.heightOfString(bloque, opciones);
+              k += caben;
+            }
+            y += 12;
           }
         }
 
@@ -591,7 +625,7 @@ export class Sch8DocumentosService {
           doc.switchToPage(rango.start + i);
           doc.lineWidth(0.6).moveTo(X, ALTO - 36).lineTo(X + W, ALTO - 36).stroke('#C9C9C9');
           doc.font('Helvetica').fontSize(7.5).fillColor(CHAMPAN)
-            .text(`${NOMBRE} · ${periodo}`, X, ALTO - 30, { lineBreak: false });
+            .text(datos.soloResumen ? NOMBRE : `${NOMBRE} · ${periodo}`, X, ALTO - 30, { lineBreak: false });
           const pag = `Página ${i + 1} de ${rango.count}`;
           doc.text(pag, X + W - doc.widthOfString(pag), ALTO - 30, { lineBreak: false });
         }
